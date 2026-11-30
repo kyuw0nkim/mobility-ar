@@ -374,9 +374,13 @@ async function openSession(my) {
   if (startAttempt !== my) { try { s1.end(); } catch (e) { /* 무시 */ } throw Object.assign(new Error('늦게 열림'), { name: 'Late' }); }
   session = s1;
 }
+// Chrome은 깊이 인식이 켜지지 않은 세션에서 depthUsage, depthDataFormat을 읽기만 해도 오류를 낸다
+// (깊이를 요청하지 않았거나 기기가 깊이를 지원하지 않을 때). 그래서 늘 이걸로 읽는다
+function depthAttr(s, key) { try { return s[key]; } catch (e) { return undefined; } }
 async function enterAR() {
   const f = [...(session.enabledFeatures || [])];
-  depth = { requested: depthWanted(), supported: f.includes('depth-sensing') && session.depthUsage === 'cpu-optimized', format: session.depthDataFormat || 'luminance-alpha' };
+  const usage = depthAttr(session, 'depthUsage');
+  depth = { requested: depthWanted(), supported: f.includes('depth-sensing') && usage === 'cpu-optimized', format: depthAttr(session, 'depthDataFormat') || 'luminance-alpha' };
   if (f.length && !f.includes('camera-access')) {
     const s2 = session; session = null; s2.end();
     startFailed('이 기기는 AR 중 카메라 영상 접근(camera-access)이 안 돼서 마커로 위치를 맞출 수 없어요.');
@@ -384,10 +388,10 @@ async function enterAR() {
   }
   session.addEventListener('end', onEnd);
   session.addEventListener('select', onSelect);
-  runLog.start({ lite: LITE, fb: FB_SCALE, features: f.join(','), depth: depth.supported, usage: session.depthUsage || null, layers: session.renderState.layers !== undefined });
+  runLog.start({ lite: LITE, fb: FB_SCALE, features: f.join(','), depth: depth.supported, usage: usage || null, layers: session.renderState.layers !== undefined });
   // three.js(r170)는 'depth-sensing'이 켜져 있으면 매 프레임 GPU 방식 깊이(XRWebGLBinding.getDepthInformation)를 읽는데,
   // 우리는 CPU 방식이라 그 호출이 오류를 낸다 (WebXR 층(layers)이 있는 Chrome에서 binding이 생기면). 그래서 three.js에는 늘 숨긴다
-  if (session.depthUsage !== 'gpu-optimized') hideDepthFromThree(session);
+  if (usage !== 'gpu-optimized') hideDepthFromThree(session);
   guardFrames(session);
   await renderer.xr.setSession(session);
   refSpace = renderer.xr.getReferenceSpace();
