@@ -91,13 +91,29 @@ body.admin .visitor-only { display: none !important; }
 .start-main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 0; }
 /* 관람객 시작: 큰 버튼 하나 (누르면 바로 AR) */
 .start-solo { display: flex; flex-direction: column; align-items: center; gap: 18px; }
-.start-btn {
-  min-height: 112px; min-width: 340px; padding: 24px 72px; border-radius: 999px; font-size: 2.2rem; font-weight: 750; letter-spacing: -0.02em;
-  box-shadow: 0 0 0 10px rgba(255,255,255,.55), 0 0 40px 8px rgba(0,191,223,.35), 0 18px 40px rgba(0,40,90,.25);
+/* 시작 버튼: 유리 패널과 어울리게 얇은 테두리 빛 + 부드러운 그림자, 오른쪽에 작은 화살표 원 */
+.btn.start-btn {
+  min-height: 80px; min-width: 280px; padding: 14px 16px 14px 44px; border-radius: 999px; gap: 18px;
+  font-size: 1.65rem; font-weight: 750; letter-spacing: -0.02em;
+  background: linear-gradient(135deg, var(--c-2985) 0%, var(--c-301) 62%);
+  border: 1px solid rgba(255,255,255,.35);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 12px 32px rgba(0,68,139,.26), 0 2px 6px rgba(0,68,139,.16);
+  transition: transform .12s ease, box-shadow .2s ease, filter .2s ease;
 }
-.start-btn:disabled { opacity: .55; }
+.btn.start-btn::after {
+  content: ""; width: 48px; height: 48px; border-radius: 50%; flex-shrink: 0;
+  background: rgba(255,255,255,.16) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h13M13 6l6 6-6 6'/%3E%3C/svg%3E") center / 24px no-repeat;
+  transition: transform .2s ease;
+}
+@media (hover: hover) { .btn.start-btn:hover:not(:disabled) { filter: brightness(1.08); } .btn.start-btn:hover:not(:disabled)::after { transform: translateX(3px); } }
+.btn.start-btn:active { background: linear-gradient(135deg, var(--c-2985) 0%, var(--c-301) 62%); transform: scale(.97); box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 4px 12px rgba(0,68,139,.22); }
+.btn.start-btn:focus-visible { outline: 3px solid var(--c-311); outline-offset: 4px; }
+/* 준비 중(누를 수 없음): 흐리게 하지 않고 회청색으로, 화살표는 숨김 */
+.btn.start-btn:disabled { opacity: 1; background: #9fb0c3; box-shadow: none; padding: 14px 44px; }
+.btn.start-btn:disabled::after { display: none; }
 .start-msg { text-align: center; }
-body.admin .start-btn { min-height: 76px; min-width: 240px; padding: 14px 48px; font-size: 1.5rem; }
+body.admin .btn.start-btn { min-height: 64px; min-width: 220px; padding: 10px 12px 10px 32px; font-size: 1.3rem; }
+body.admin .btn.start-btn::after { width: 40px; height: 40px; background-size: 20px; }
 .btn.round svg { width: 24px; height: 24px; }
 .start-msg { margin: 0; min-height: 1.4em; font-weight: 600; color: var(--warn); white-space: pre-line; }
 .start-msg.ok { color: #0f8f96; }
@@ -175,7 +191,8 @@ body.admin .start-btn { min-height: 76px; min-width: 240px; padding: 14px 48px; 
 @media (orientation: portrait) and (max-width: 599px) {
   :root { --touch: 42px; }
   .start-screen { padding: 12px 14px; }
-  .start-btn { min-height: 88px; min-width: 240px; padding: 18px 48px; font-size: 1.8rem; }
+  .btn.start-btn { min-height: 68px; min-width: 220px; padding: 10px 12px 10px 34px; font-size: 1.4rem; gap: 14px; }
+  .btn.start-btn::after { width: 44px; height: 44px; background-size: 22px; }
   .btn.xl { min-height: 56px; padding: 10px 30px; font-size: 1.12rem; }
   .guide { top: 64px; max-width: calc(100vw - 24px); font-size: .98rem; padding: 10px 16px; border-radius: 16px; width: auto; }
   .hud-cards { gap: 6px; }
