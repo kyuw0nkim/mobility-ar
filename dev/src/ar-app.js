@@ -59,7 +59,7 @@ const inArea = (a, x, y) => x > a.x0 && x < a.x1 && y > a.y0 && y < a.y1;
 
 // ---------- 3D ----------
 // 가벼운 모드 (기본 켬): 보급형 태블릿(갤럭시 탭 A 등)이 버티도록 부하를 줄임 — 가장자리 다듬기(안티에일리어싱) 끔,
-// AR 화면 해상도 0.5배, 인식 초당 3번(위치 맞추기 전 6번, 지도·경로 만들 때 4번), 깊이 인식(가림 처리) 안 함, 차 재질 단순화, 화면 글 갱신 0.3초마다.
+// AR 화면 해상도 0.5배, 인식 초당 3번(위치 맞추기 전 6번, 지도와 경로 만들 때 4번), 깊이 인식(가림 처리) 안 함, 차 재질 단순화, 화면 글 갱신 0.3초마다.
 // 시작 화면 관리자 카드의 [가벼운 모드]로 바꾸거나 주소 뒤에 ?lite=0 / ?lite=1 (이 기기에 저장)
 const LITE = (() => {
   const q = new URLSearchParams(location.search).get('lite');
@@ -160,7 +160,7 @@ function peekRange() {
 }
 const carWorld = new THREE.Vector3();
 
-// keepProgress: 차 크기·도로 높이만 바뀐 경우(같은 지도·경로). 차 위치와 추적 중인 바리케이드를 그대로 둔다
+// keepProgress: 차 크기·도로 높이만 바뀐 경우(같은 지도와 경로). 차 위치와 추적 중인 바리케이드를 그대로 둔다
 // (바리케이드를 잊으면, 화면 밖에서 '기억 중'이던 바리케이드를 차가 그냥 지나감)
 function rebuildWorld(keepProgress = true) {
   const frac = controller && P ? controller.s / P.length : 0;
@@ -250,22 +250,22 @@ function describeMap() {
   showLite();
   const n = cfg.roadMarkers.length;
   const isSheet = isSheetMap(cfg.roadMarkers);
-  $('mapInfo').innerHTML = `마커 지도: <b>${n}개</b> · 마커 크기 ${markerSize()}cm${isSheet ? ' (A4 테스트 시트 기본값)' : ''}<br>` +
-    `경로: ${cfg.pathStale ? '<b>없음</b> · AR 안에서 [경로 기록]으로 만들어요' : `점 ${cfg.path.length}개`} · 도로 높이 ${roadH().toFixed(2)}cm<br>` +
-    `차 크기 ×${(cfg.car.scale || 1).toFixed(2)} · 속도 ×${(cfg.drive.speedScale || 1).toFixed(2)}` +
+  $('mapInfo').innerHTML = `마커 지도: <b>${n}개</b>, 마커 크기 ${markerSize()}cm${isSheet ? ' (A4 테스트 시트 기본값)' : ''}<br>` +
+    `경로: ${cfg.pathStale ? '<b>없음</b> (AR 안에서 [경로 기록]으로 만들어요)' : `점 ${cfg.path.length}개`}, 도로 높이 ${roadH().toFixed(2)}cm<br>` +
+    `차 크기 ×${(cfg.car.scale || 1).toFixed(2)}, 속도 ×${(cfg.drive.speedScale || 1).toFixed(2)}` +
     (isSheet ? '<br><span style="color:var(--warn)">디오라마에서 쓰려면 AR을 시작한 뒤 [지도 만들기]를 먼저 해 주세요.</span>' : '');
 }
 async function checkSupport() {
   describeMap();
-  if (!AR) { $('startMsg').textContent = '마커 인식 라이브러리를 불러오지 못했어요.'; return; }
-  if (!window.isSecureContext) { $('startMsg').textContent = 'https 주소로 열어야 AR을 쓸 수 있어요.'; return; }
+  if (!AR) { $('startMsg').textContent = '표식을 알아보는 기능을 불러오지 못했어요.\n새로 고침해 보고, 그래도 안 되면 직원에게 알려 주세요.'; return; }
+  if (!window.isSecureContext) { $('startMsg').textContent = 'https로 시작하는 주소에서 열어야 AR을 쓸 수 있어요.'; return; }
   let ok = false;
   try { ok = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-ar'); } catch (e) { /* 아래 */ }
   if (!ok) {
     $('startMsg').textContent = '이 기기에서는 AR을 쓸 수 없어요.\n갤럭시 태블릿의 Chrome에서 열어 주세요.';
     return;
   }
-  $('startMsg').textContent = cfg.pathStale ? '아직 경로가 준비되지 않았어요 · 직원에게 알려 주세요' : '';
+  $('startMsg').textContent = cfg.pathStale ? '아직 자동차가 달릴 길이 준비되지 않았어요. 직원에게 알려 주세요.' : '';
   setStartButton('idle');
 }
 
@@ -290,10 +290,10 @@ function startFailed(msg) {
 // 세션 요청 이유를 사람이 읽을 말로
 function startErrorText(e) {
   const n = e && e.name;
-  if (n === 'InvalidStateError') return '이전 AR이 아직 정리 중이에요 · 잠시 뒤 다시 눌러 주세요';
-  if (n === 'NotAllowedError' || n === 'SecurityError') return '카메라·AR 사용이 허용되지 않았어요 · 다시 눌러 주세요 (권한 창이 뜨면 허용)';
-  if (n === 'NotSupportedError') return '이 기기에서 AR을 시작할 수 없어요 (ARCore 확인 필요)';
-  return 'AR을 시작하지 못했어요 · 다시 눌러 주세요' + (e && e.message ? ` (${e.message})` : '');
+  if (n === 'InvalidStateError') return '앞서 쓰던 AR을 정리하고 있어요. 잠시 뒤 다시 눌러 주세요.';
+  if (n === 'NotAllowedError' || n === 'SecurityError') return '카메라를 쓸 수 있게 허용해 주세요.\n다시 누른 뒤 권한을 묻는 창이 뜨면 [허용]을 눌러요.';
+  if (n === 'NotSupportedError') return '이 기기에서는 AR을 시작할 수 없어요. 직원에게 알려 주세요.' + (gate.on ? ' (ARCore 확인 필요)' : '');
+  return 'AR을 시작하지 못했어요. 다시 눌러 주세요.' + (gate.on && e && e.message ? ` (${e.message})` : '');
 }
 async function startAR() {
   if (startState !== 'idle' || session) return;
@@ -307,7 +307,7 @@ async function startAR() {
   const timer = setTimeout(() => {
     if (startAttempt !== my || startState !== 'starting') return;
     startAttempt++;
-    startFailed('AR이 열리지 않아요 · 다시 눌러 주세요 (계속 안 되면 Chrome을 닫았다 열어 주세요)');
+    startFailed('AR이 열리지 않아요. 다시 눌러 주세요.\n계속 안 되면 Chrome을 완전히 닫았다가 다시 열어 주세요.');
   }, START_TIMEOUT);
   try {
     await openSession(my);
@@ -329,7 +329,7 @@ async function startAR() {
     reportError('AR 준비', e);
     const s2 = session;
     try { s2.end(); } catch (e2) { /* 무시 */ }
-    startFailed('AR 준비 중 문제가 생겼어요 · 다시 눌러 주세요');
+    startFailed('AR을 준비하다 문제가 생겼어요. 다시 눌러 주세요.');
   }
 }
 // 세션 요청은 버튼을 누른 직후(사용자 동작 안)에 한 번에: 깊이 인식은 선택 기능이라 지원 안 하는 기기는 그냥 빠진다.
@@ -388,7 +388,7 @@ async function enterAR() {
   replaceCar();
   $('start').hidden = true;
   $('ui').hidden = false;
-  if (cfg.pathStale) flash('경로가 없어요 · 위치가 맞으면 [경로 기록]으로 만들어 주세요', 5000);
+  if (cfg.pathStale) flash('경로가 없어요. 위치가 맞으면 [경로 기록]으로 만들어 주세요', 5000);
   renderer.setAnimationLoop(onXRFrame);
   setStartButton('starting', 'AR 실행 중');
 }
@@ -448,7 +448,7 @@ function onXRFrame(t, frame) {
     trackingPoor = !!pose.emulatedPosition;
     const view = pose.views[0];
     lastCenterRay = centerRay(view);
-    // 초당 인식 횟수 (위치 맞춤 + 바리케이드). 가벼운 모드: 위치를 맞추기 전엔 6번(빨리 맞추게), 맞춘 뒤엔 3번, 지도·경로 만들 때 4번
+    // 초당 인식 횟수 (위치 맞춤 + 바리케이드). 가벼운 모드: 위치를 맞추기 전엔 6번(빨리 맞추게), 맞춘 뒤엔 3번, 지도와 경로 만들 때 4번
     const rate = !LITE || !fuser.ready ? 6 : mapping.active || recording.active ? 4 : 3;
     if (inflight && performance.now() - inflight.now > 3000) { if (reader) reader.cancel(); inflight = null; } // 안전장치: 결과가 안 오면 버림
     if (!inflight && reader && binding && view.camera && t - lastDet > 1000 / rate) {
@@ -680,8 +680,8 @@ function addTapPoint(q) {
       tapState.set(entry, 'ok');
     } else {
       tapState.set(entry, 'miss');
-      flash(r && r.reason === 'unscanned' ? '그 자리 도로를 아직 덜 비췄어요 · 탭한 자리 그대로 찍었어요(주황)'
-        : '근처에서 흰 중앙선을 못 찾아 탭한 자리 그대로 찍었어요(주황) · 조준점을 중앙선에 더 가깝게 맞춰 보세요', 3000);
+      flash(r && r.reason === 'unscanned' ? '그 자리 도로를 아직 덜 비췄어요. 탭한 자리 그대로 찍었어요(주황)'
+        : '근처에서 흰 중앙선을 못 찾아 탭한 자리 그대로 찍었어요(주황). 조준점을 중앙선에 더 가깝게 맞춰 보세요', 3000);
     }
     refreshRecordVis();
   });
@@ -754,7 +754,7 @@ function addCardPoint(p) {
   recording.snapped = null; recording.partial = null; recording.stopAt = null;
   card.captured = performance.now();
   refreshRecordVis();
-  flash(`점 ${recording.pts.length} 찍었어요 · 카드를 다음 자리로 옮겨 주세요 (곡선은 5~10cm, 직선은 20~30cm 간격)`, 2500);
+  flash(`점 ${recording.pts.length} 찍었어요. 카드를 다음 자리로 옮겨 주세요 (곡선은 5~10cm, 직선은 20~30cm 간격)`, 2500);
 }
 function autoCapture(now) {
   const m = cardMean(1000);
@@ -771,7 +771,7 @@ async function withMosaic(fn) {
   laneBusy = true;
   try {
     const mosaic = await detectClient.mosaic();
-    if (!mosaic) { flash('도로 영상이 아직 없어요 · 도로를 천천히 비춘 뒤 다시 눌러 주세요', 4000); return; }
+    if (!mosaic) { flash('도로 영상이 아직 없어요. 도로를 천천히 비춘 뒤 다시 눌러 주세요', 4000); return; }
     fn(mosaic);
   } finally {
     laneBusy = false;
@@ -791,14 +791,14 @@ function autoPathWith(mosaic) {
   if (res.ok) {
     recording.snapped = res.pts;
     refreshRecordVis();
-    flash(`한 바퀴 찾았어요 · 길이 ${(res.length / 100).toFixed(2)}m · 차선 폭 약 ${res.laneWidth.toFixed(1)}cm${res.bridged ? ' · 출발점 근처는 이어 붙임' : ''} · 괜찮으면 [완료·저장]`, 6000);
+    flash(`한 바퀴 찾았어요. 길이 ${(res.length / 100).toFixed(2)}m. 차선 폭 약 ${res.laneWidth.toFixed(1)}cm${res.bridged ? '. 출발점 근처는 이어 붙임' : ''}. 괜찮으면 [저장하기]`, 6000);
     return;
   }
   if (res.pts && res.pts.length > 1) { recording.partial = res.pts; recording.stopAt = res.stopAt; }
   refreshRecordVis();
-  flash(res.reason === 'nolane' ? '탭한 곳에서 차선(양옆이 흰 검은 노면)을 못 찾았어요 · 차선 가운데를 다시 탭해 주세요'
-    : res.reason === 'unscanned' ? `${(res.length / 100).toFixed(2)}m 따라가다 아직 안 비춘 곳에서 멈췄어요(빨간 점) · 그 주변 도로를 비춘 뒤 다시 눌러 주세요`
-      : `${(res.length / 100).toFixed(2)}m 따라가다 차선을 놓쳤어요(빨간 점) · 그 주변을 가까이서 비추거나, 탭으로 이어서 [차선 맞추기]를 써 주세요`, 7000);
+  flash(res.reason === 'nolane' ? '탭한 곳에서 차선(양옆이 흰 검은 노면)을 못 찾았어요. 차선 가운데를 다시 탭해 주세요'
+    : res.reason === 'unscanned' ? `${(res.length / 100).toFixed(2)}m 따라가다 아직 안 비춘 곳에서 멈췄어요(빨간 점). 그 주변 도로를 비춘 뒤 다시 눌러 주세요`
+      : `${(res.length / 100).toFixed(2)}m 따라가다 차선을 놓쳤어요(빨간 점). 그 주변을 가까이서 비추거나, 탭으로 이어서 [차선 맞추기]를 써 주세요`, 7000);
 }
 
 function snapRecording() {
@@ -819,12 +819,12 @@ function snapWith(mosaic) {
     recording.snapped = res.pts; recording.snapWeak = res.weak;
     refreshRecordVis();
     const nWeak = res.weak.filter(Boolean).length;
-    flash(`중앙선에 맞췄어요 · 확인 ${Math.round(res.refined * 100)}%${nWeak ? ' · 주황 부분은 중앙선을 못 봐서 이어 붙였어요(그 도로를 더 비추고 다시 누르면 좋아져요)' : ''} · 괜찮으면 [완료·저장]`, 6000);
+    flash(`중앙선에 맞췄어요. 확인 ${Math.round(res.refined * 100)}%${nWeak ? '. 주황 부분은 중앙선을 못 봐서 이어 붙였어요(그 도로를 더 비추고 다시 누르면 좋아져요)' : ''}. 괜찮으면 [저장하기]`, 6000);
     return;
   }
   const lane = snapPathToLane(mosaic, recording.pts, laneSnapOpts(cfg, mosaic));
   lastSnap = { ...lane, method: 'lane' };
-  flash(lane.ok ? laneSnapMessage(lane) : '흰 중앙선을 찾지 못했어요 · 탭한 곳 주변 도로를 천천히 더 비춘 뒤 다시 눌러 주세요', 5000);
+  flash(lane.ok ? laneSnapMessage(lane) : '흰 중앙선을 찾지 못했어요. 탭한 곳 주변 도로를 천천히 더 비춘 뒤 다시 눌러 주세요', 5000);
   if (!lane.ok) return;
   recording.snapped = lane.pts; recording.snapWeak = null;
   refreshRecordVis();
@@ -836,9 +836,9 @@ function measureHeight(frame, t) {
     heightMeasure.active = false;
     stopHitTest();
     const s = heightMeasure.samples.sort((a, b) => a - b);
-    if (s.length < 10) { flash('도로 면을 찾지 못했어요 · 도로를 비스듬히 비추며 다시 눌러 주세요', 4000); return; }
+    if (s.length < 10) { flash('도로 면을 찾지 못했어요. 도로를 비스듬히 비추며 다시 눌러 주세요', 4000); return; }
     const med = s[s.length >> 1];
-    setRoadHeight(med, `도로 높이 ${med >= 0 ? '+' : ''}${med.toFixed(2)}cm (자동 · ${s.length}점)`);
+    setRoadHeight(med, `도로 높이 ${med >= 0 ? '+' : ''}${med.toFixed(2)}cm (자동, ${s.length}점)`);
     return;
   }
   if (!hitSource || !fuser.ready) return;
@@ -854,7 +854,7 @@ function setRoadHeight(h, msg) {
   cfg.roadHeight = +Math.max(-10, Math.min(20, h)).toFixed(3);
   save();
   rebuildWorld(true);
-  flash(msg || `도로 높이 ${cfg.roadHeight >= 0 ? '+' : ''}${cfg.roadHeight.toFixed(2)}cm · 차가 도로에 붙어 보이면 맞아요`, 2500);
+  flash(msg || `도로 높이 ${cfg.roadHeight >= 0 ? '+' : ''}${cfg.roadHeight.toFixed(2)}cm. 차가 도로에 붙어 보이면 맞아요`, 2500);
 }
 
 // ---------- 인식 표시: 지도 만들기 중 마커 상자 (카메라 영상은 화면과 같은 범위) ----------
@@ -913,15 +913,15 @@ function updateHud(t) {
   // 위치를 맞추기 전에는 [경로 기록]이 안 된다는 걸 버튼에 표시
   const recLabel = fuser.ready ? '경로 기록' : '경로 기록 (위치 맞춘 뒤)';
   if ($('btnRecord').textContent !== recLabel) { $('btnRecord').textContent = recLabel; $('btnRecord').classList.toggle('off', !fuser.ready); }
-  if (gate.on) setText('debug', `${fps.toFixed(0)}fps · 인식 ${detMs.toFixed(0)}ms${detectClient.mode === 'worker' ? '' : '(화면 스레드)'} · 마커 ${seen}개 · 맞춤 ${fuser.count}${reader && reader.flipLocked ? '' : ' · 영상 방향 확인 중'} · 가림 ${({ on: occlusion.size ? `켬(깊이 ${occlusion.size.join('×')})` : '켬', off: '끔', unsupported: '깊이 인식 미지원', waiting: '깊이 기다리는 중' })[occlusion.status]}${perf.text()}`);
-  // 인식 · 판단 · 제어 카드 (관람객도 읽을 수 있는 말로, 관리자는 자세한 값 덧붙임)
+  if (gate.on) setText('debug', `${fps.toFixed(0)}fps | 인식 ${detMs.toFixed(0)}ms${detectClient.mode === 'worker' ? '' : '(화면 스레드)'} | 마커 ${seen}개 | 맞춤 ${fuser.count}${reader && reader.flipLocked ? '' : ' | 영상 방향 확인 중'} | 가림 ${({ on: occlusion.size ? `켬(깊이 ${occlusion.size.join('×')})` : '켬', off: '끔', unsupported: '깊이 인식 미지원', waiting: '깊이 기다리는 중' })[occlusion.status]}${perf.text()}`);
+  // 인식, 판단, 제어 카드 (관람객도 읽을 수 있는 말로, 관리자는 자세한 값 덧붙임)
   const st = controller.state === 'drive' ? '달리는 중' : controller.state === 'brake' ? '속도를 줄이는 중' : '멈춤';
   const onPath = barricade && blocksPath(P, barricade, clearance());
   setText('hudSense', (barricadeSeenNow ? `바리케이드를 찾았어요${gate.on ? `(${barricadeSeenNow})` : ''}` : barricade ? '바리케이드를 기억하고 있어요' : '길 위에 장애물이 없어요') +
-    (gate.on ? ` · 도로 마커 ${seen}개` : ''));
+    (gate.on ? ` (도로 마커 ${seen}개)` : ''));
   setText('hudJudge', !barricade ? '가는 길이 비어 있어요' : !onPath ? '바리케이드가 있지만 길 밖이에요'
-    : controller.gap !== null ? `길을 막고 있어요 · 앞 ${controller.gap.toFixed(1)}cm` : '길 위에 있지만 아직 멀어요');
-  setText('hudControl', `${st} · ${controller.v.toFixed(1)}cm/s`);
+    : controller.gap !== null ? `길을 막고 있어요. 앞으로 ${controller.gap.toFixed(1)}cm` : '길 위에 있지만 아직 멀어요');
+  setText('hudControl', `${st}, ${controller.v.toFixed(1)}cm/s`);
   // 속도 막대: 폭(width) 대신 transform으로 (배치 다시 계산 없이 합성만)
   const sp = (Math.min(100, (controller.v / controller.o.cruise) * 100) / 100).toFixed(2);
   if (shown.get('speedBar') !== sp) { shown.set('speedBar', sp); $('speedBar').style.transform = `scaleX(${sp})`; }
@@ -934,41 +934,41 @@ function updateHud(t) {
   let msg, ok = false;
   if (!gate.on) {
     // 관람객 안내
-    if (trackingPoor) msg = '태블릿을 천천히 움직여 주세요';
-    else if (!fuser.ready) msg = '디오라마 가장자리의 검은 사각형 표식을 화면에 비춰 주세요';
-    else if (cfg.pathStale) msg = '아직 준비 중이에요 · 직원에게 알려 주세요';
-    else if (barricade && controller.state === 'stop') { msg = '바리케이드 앞에서 멈췄어요 · 치우면 다시 출발해요'; ok = true; }
+    if (trackingPoor) msg = '태블릿을 조금 더 천천히 움직여 주세요';
+    else if (!fuser.ready) msg = '도로 가장자리의 검은 네모 표식을 화면에 담아 주세요. 알아보면 내 차가 나타나요';
+    else if (cfg.pathStale) msg = '아직 준비 중이에요. 직원에게 알려 주세요';
+    else if (barricade && controller.state === 'stop') { msg = '바리케이드 앞에서 멈췄어요. 바리케이드를 치우면 다시 출발해요'; ok = true; }
     else if (barricade && controller.state === 'brake') { msg = '바리케이드를 알아보고 속도를 줄이고 있어요'; ok = true; }
-    else { msg = '자율주행차가 달리고 있어요 · 도로에 바리케이드를 세워 보세요'; ok = true; }
+    else { msg = '자율주행차가 달리고 있어요. 길 위에 바리케이드를 세워 보세요'; ok = true; }
   } else if (mapping.setup) {
     const st = mapping.mapper.status(), L = mapping.loop;
     msg = !mapping.A0 ? '테두리의 마커가 화면에 들어오게 비추며 걷기 시작하세요 (첫 마커가 등록되면 도로 영상을 모아요)'
-      : `마커 ${st.confirmed.length}개 등록${st.pending.length ? ` (확인 중 ${st.pending.length})` : ''} · ` +
+      : `마커 ${st.confirmed.length}개 등록${st.pending.length ? ` (확인 중 ${st.pending.length})` : ''}. ` +
         (!L ? '도로를 비추며 천천히 한 바퀴 돌아 주세요'
-          : L.ok ? `한 바퀴 찾음 ${(L.length / 100).toFixed(1)}m(초록) · 다 돌았으면 [완료·저장]`
-            : L.pts ? `중앙선 ${Math.round((L.refined || 0) * 100)}% 확인 · 주황 부분 도로를 더 비춰 주세요` : '중앙선 찾는 중 · 계속 돌아 주세요');
+          : L.ok ? `한 바퀴 찾음 ${(L.length / 100).toFixed(1)}m(초록). 다 돌았으면 [저장하기]`
+            : L.pts ? `중앙선 ${Math.round((L.refined || 0) * 100)}% 확인. 주황 부분 도로를 더 비춰 주세요` : '중앙선 찾는 중. 계속 돌아 주세요');
     ok = !!(L && L.ok);
   } else if (mapping.active) {
     const st = mapping.mapper.status();
     msg = st.refId === null ? '테두리의 마커를 하나씩 1~2초씩 비춰 주세요 (같이 보일 필요 없어요)'
-      : `등록 ${st.confirmed.length}개 (${st.confirmed.join(', ')})${st.pending.length ? ` · 확인 중 ${st.pending.map((q) => q.id).join(', ')}` : ''} · 다 비췄으면 [완료·저장]`;
+      : `등록 ${st.confirmed.length}개 (${st.confirmed.join(', ')})${st.pending.length ? `. 확인 중 ${st.pending.map((q) => q.id).join(', ')}` : ''}. 다 비췄으면 [저장하기]`;
     setText('mapStat', msg);
     ok = st.confirmed.length > 0;
   } else if (build.active && fuser.ready) {
     msg = buildGuide(); ok = true;
   } else if (heightMeasure.active) msg = `도로 면을 찾는 중… 도로 위를 비스듬히 비춰 주세요 (${heightMeasure.samples.length}점)`;
-  else if (trackingPoor) msg = '카메라 추적이 불안정해요 · 천천히 움직이며 바닥을 비춰 주세요';
-  else if (!fuser.ready) msg = `디오라마 테두리의 도로 마커를 비춰 주세요 · 위치 맞추는 중 ${fuser.count}/${fuser.minCount}`;
+  else if (trackingPoor) msg = '카메라 추적이 불안정해요. 천천히 움직이며 바닥을 비춰 주세요';
+  else if (!fuser.ready) msg = `디오라마 테두리의 도로 마커를 비춰 주세요. 위치 맞추는 중 ${fuser.count}/${fuser.minCount}`;
   else if (recording.active) {
     const cardNow = performance.now() - card.seen < 500;
     const nOk = recording.pts.filter((p) => tapState.get(p) === 'ok').length;
-    msg = recording.snapped ? '찾은 경로(초록) · 괜찮으면 [완료·저장]'
-      : cardNow ? `경로 카드 보임 · 1초 그대로 두면 점이 찍혀요 · 점 ${recording.pts.length}개`
-        : `${aimOn ? '조준점(+)을 흰 중앙선에 맞추고 화면을 톡' : '흰 중앙선 위를 톡'} · 직선 30~50cm, 곡선 10~15cm마다 · 점 ${recording.pts.length}개(중앙선에 붙음 ${nOk}) · 한 바퀴 돌면 [중앙선 맞추기]`;
+    msg = recording.snapped ? '찾은 경로(초록). 괜찮으면 [저장하기]'
+      : cardNow ? `경로 카드 보임. 1초 그대로 두면 점이 찍혀요. 점 ${recording.pts.length}개`
+        : `${aimOn ? '조준점(+)을 흰 중앙선에 맞추고 화면을 톡' : '흰 중앙선 위를 톡'}. 직선 30~50cm, 곡선 10~15cm마다. 점 ${recording.pts.length}개(중앙선에 붙음 ${nOk}). 한 바퀴 돌면 [중앙선 맞추기]`;
     ok = true;
   }
-  else if (cfg.pathStale) msg = '경로가 없어요 · [경로 기록]으로 만들어 주세요';
-  else { msg = seen ? '위치 맞춤 완료 · 마커를 볼 때마다 더 정확해져요' : '위치 맞춤 완료 · 마커가 안 보여도 계속 달려요'; ok = true; }
+  else if (cfg.pathStale) msg = '경로가 없어요. [경로 기록]으로 만들어 주세요';
+  else { msg = seen ? '위치 맞춤 완료. 마커를 볼 때마다 더 정확해져요' : '위치 맞춤 완료. 마커가 안 보여도 계속 달려요'; ok = true; }
   setGuide(msg, ok);
 }
 
@@ -978,12 +978,12 @@ carFlow = createCarFlow({ getAR: () => AR, onRun: () => startAR(), onBack: () =>
 $('btnStart').onclick = () => (window.__raimSkipScan ? startAR() : carFlow.open());
 $('btnExit').onclick = () => { if (session) session.end(); };
 $('btnClear').onclick = () => { barTracker.clear(); barricade = null; flash('바리케이드를 해제했어요', 1500); };
-$('btnRealign').onclick = () => { fuser.reset(); roadTracker.reset(); flash('위치를 다시 맞춰요 · 도로 마커를 비춰 주세요'); };
+$('btnRealign').onclick = () => { fuser.reset(); roadTracker.reset(); flash('위치를 다시 맞춰요. 도로 마커를 비춰 주세요'); };
 // 관람객: 위치 다시 맞추기 (기억 중인 바리케이드도 지움)
-$('btnRealignV').onclick = () => { fuser.reset(); roadTracker.reset(); barTracker.clear(); barricade = null; flash('위치를 다시 맞춰요 · 검은 사각형 표식을 비춰 주세요', 2500); };
+$('btnRealignV').onclick = () => { fuser.reset(); roadTracker.reset(); barTracker.clear(); barricade = null; flash('위치를 다시 맞출게요. 도로 가장자리의 검은 네모 표식을 비춰 주세요', 2500); };
 
 // ---------- 관람 모드 / 관리자 모드 ----------
-// 관람객: 시작 → AR → 정해진 경로로 차가 달리는 걸 봄. 설정(⚙) → 암호 → 관리자 모드(지도·경로·차 크기·속도·높이 조정)
+// 관람객: 시작 → AR → 정해진 경로로 차가 달리는 걸 봄. 설정(⚙) → 암호 → 관리자 모드(지도와 경로·차 크기·속도·높이 조정)
 const gate = createAdminGate({
   rootFor: () => (session ? $('ui') : document.body),
   isBusy: () => recording.active || mapping.active || build.active,
@@ -994,7 +994,7 @@ const gate = createAdminGate({
       if (recording.active) setRecording(false);
       if (mapping.setup) { setSetup(false); fuser.reset(); roadTracker.reset(); rebuildWorld(true); } else if (mapping.active) setMapping(false);
     }
-    $('versionTag').textContent = `${on ? '관리자 모드' : '관람 모드'} · ${__BUILD_DATE__} 업데이트`;
+    $('versionTag').textContent = `${on ? '관리자 모드' : '관람 모드'} | ${__BUILD_DATE__} 업데이트`;
     flashUntil = 0;
     drawDetections();
     describeMap();
@@ -1005,7 +1005,7 @@ $('btnGear').onclick = gear;
 $('btnGearAR').onclick = gear;
 $('btnLeaveAdmin').onclick = () => gate.exit();
 $('btnLeaveAdminAR').onclick = () => gate.exit();
-$('versionTag').textContent = `관람 모드 · ${__BUILD_DATE__} 업데이트`;
+$('versionTag').textContent = `관람 모드 | ${__BUILD_DATE__} 업데이트`;
 // ---------- AR 지도 만들기 ----------
 function setMapping(on) {
   if (mapping.setup) setSetup(false);
@@ -1023,7 +1023,7 @@ function setMapping(on) {
 function finishMapping() {
   const mp = mapping.mapper;
   const st = mp.status();
-  if (st.confirmed.length < 2) { flash('마커가 2개 이상 등록돼야 해요 · 다른 마커도 비춰 주세요', 4000); return; }
+  if (st.confirmed.length < 2) { flash('마커가 2개 이상 등록돼야 해요. 다른 마커도 비춰 주세요', 4000); return; }
   const res = mp.solve();
   scaleCarFromSheet(mp.size);
   cfg.roadMarkers = res.markers;
@@ -1035,8 +1035,8 @@ function finishMapping() {
   roadTracker.reset();
   fuser.seed(res.align); // 지도를 만든 그 위치로 바로 맞춘 상태
   setRecording(true);
-  const q = res.estErrCm < 0.5 ? '정확도 좋음' : res.estErrCm < 1.2 ? '정확도 보통' : '정확도 낮음 · 다시 만드는 걸 권해요';
-  flash(`마커 ${res.markers.length}개 지도 저장 · ${q} · 초록 사각형이 실제 마커에 겹치는지 둘러본 뒤, 도로를 비추고 두 번 탭 → [자동 경로]`, 8000);
+  const q = res.estErrCm < 0.5 ? '정확도 좋음' : res.estErrCm < 1.2 ? '정확도 보통' : '정확도 낮음, 다시 만드는 걸 권해요';
+  flash(`마커 ${res.markers.length}개 지도 저장. ${q}. 초록 사각형이 실제 마커에 겹치는지 둘러본 뒤, 도로를 비추고 두 번 탭 → [자동 경로]`, 8000);
 }
 let lastMapResult = null;
 // A4 시트에서 디오라마로 처음 넘어갈 때만 차 크기·속도를 마커 크기 비율로 (마커 버전과 같은 규칙)
@@ -1104,13 +1104,13 @@ function refreshSetupVis() {
 }
 async function finishSetup() {
   const mp = mapping.mapper;
-  if (!mapping.A0 || mp.status().confirmed.length < 2) { flash('마커가 2개 이상 등록돼야 해요 · 테두리의 다른 마커도 화면에 들어오게 걸어 주세요', 5000); return; }
-  if (mapping.finding) { flash('중앙선을 계산하는 중이에요 · 잠시 뒤 다시 눌러 주세요', 2000); return; }
+  if (!mapping.A0 || mp.status().confirmed.length < 2) { flash('마커가 2개 이상 등록돼야 해요. 테두리의 다른 마커도 화면에 들어오게 걸어 주세요', 5000); return; }
+  if (mapping.finding) { flash('중앙선을 계산하는 중이에요. 잠시 뒤 다시 눌러 주세요', 2000); return; }
   flash('중앙선 한 바퀴를 계산하는 중…', 3000);
   const res = await findSetupLoop();
   if (!res || !res.ok) {
-    flash(!res || !res.pts ? '흰 중앙선을 못 찾았어요 · 도로를 더 가까이·천천히 비추며 한 바퀴 돌아 주세요'
-      : `중앙선을 ${Math.round((res.refined || 0) * 100)}%만 확인했어요 · 주황 부분 도로를 더 비춘 뒤 다시 눌러 주세요`, 6000);
+    flash(!res || !res.pts ? '흰 중앙선을 못 찾았어요. 도로를 더 가까이, 천천히 비추며 한 바퀴 돌아 주세요'
+      : `중앙선을 ${Math.round((res.refined || 0) * 100)}%만 확인했어요. 주황 부분 도로를 더 비춘 뒤 다시 눌러 주세요`, 6000);
     return;
   }
   const map = mp.solve({ align: mapping.A0 });
@@ -1126,7 +1126,7 @@ async function finishSetup() {
   rebuildWorld(false);
   roadTracker.reset();
   fuser.seed(A0);
-  flash(`설치 완료 · 마커 ${map.markers.length}개 · 경로 ${(res.length / 100).toFixed(2)}m · 다른 태블릿과 쓰려면 [끝내기] → 시작 화면의 [전시 설정 내보내기]`, 9000);
+  flash(`설치 완료. 마커 ${map.markers.length}개. 경로 ${(res.length / 100).toFixed(2)}m. 다른 태블릿과 쓰려면 [끝내기] → 시작 화면의 [전시 설정 내보내기]`, 9000);
 }
 $('btnSetup').onclick = () => setSetup(true);
 $('setupReset').onclick = () => setSetup(true);
@@ -1134,7 +1134,7 @@ $('setupCancel').onclick = () => {
   setSetup(false);
   fuser.reset(); roadTracker.reset(); // 설치 중 좌표계(A0)는 버리고 이전 지도로 다시 맞춤
   rebuildWorld(true);
-  flash('설치를 취소했어요 · 도로 마커를 비추면 이전 지도로 위치를 맞춰요', 4000);
+  flash('설치를 취소했어요. 도로 마커를 비추면 이전 지도로 위치를 맞춰요', 4000);
 };
 $('setupDone').onclick = finishSetup;
 $('btnMapAR').onclick = () => setMapping(true);
@@ -1143,7 +1143,7 @@ $('mapCancel').onclick = () => setMapping(false);
 $('mapDone').onclick = finishMapping;
 
 $('btnRecord').onclick = () => {
-  if (!fuser.ready) { flash('경로 기록은 위치를 맞춘 뒤에 돼요 · 디오라마 테두리의 도로 마커를 1~2개 비춰 "위치 맞춤 완료"가 뜨면 다시 눌러 주세요', 6000); return; }
+  if (!fuser.ready) { flash('경로 기록은 위치를 맞춘 뒤에 돼요. 디오라마 테두리의 도로 마커를 1~2개 비춰 "위치 맞춤 완료"가 뜨면 다시 눌러 주세요', 6000); return; }
   setRecording(true);
 };
 // 숨은 오류가 있으면 화면에 보이게 (현장에서 원인 찾기용)
@@ -1163,13 +1163,13 @@ $('recLoop').onclick = async () => {
     const res = await detectClient.findLoop({ roadWidth: cfg.lane.roadWidth || 24 });
     if (!recording.active) return;
     lastSnap = res;
-    if (res && res.ok) { recording.snapped = res.pts; refreshRecordVis(); flash(`한 바퀴 찾았어요 · ${(res.length / 100).toFixed(2)}m · 괜찮으면 [완료·저장]`, 5000); }
-    else flash(res && res.pts ? `중앙선을 ${Math.round((res.found || 0) * 100)}%만 찾았어요 · 도로를 한 바퀴 더 비춘 뒤 다시 눌러 주세요` : '흰 중앙선을 못 찾았어요 · 도로를 더 가까이 비춰 주세요', 5000);
+    if (res && res.ok) { recording.snapped = res.pts; refreshRecordVis(); flash(`한 바퀴 찾았어요. ${(res.length / 100).toFixed(2)}m. 괜찮으면 [저장하기]`, 5000); }
+    else flash(res && res.pts ? `중앙선을 ${Math.round((res.found || 0) * 100)}%만 찾았어요. 도로를 한 바퀴 더 비춘 뒤 다시 눌러 주세요` : '흰 중앙선을 못 찾았어요. 도로를 더 가까이 비춰 주세요', 5000);
   } finally { laneBusy = false; }
 };
 $('recCard').onclick = () => {
   const m = cardMean(500);
-  if (!m) { flash(`경로 카드(마커 ${cfg.pathCard.id})가 안 보여요 · 차선 가운데에 놓고 비춰 주세요`, 3000); return; }
+  if (!m) { flash(`경로 카드(마커 ${cfg.pathCard.id})가 안 보여요. 차선 가운데에 놓고 비춰 주세요`, 3000); return; }
   addCardPoint(m);
 };
 $('recDone').onclick = () => {
@@ -1188,7 +1188,7 @@ $('carSmaller').onclick = () => setCarScale((cfg.car.scale || 1) / 1.25);
 function setSpeedScale(k) {
   cfg.drive.speedScale = +Math.max(0.25, Math.min(5, k)).toFixed(2); save();
   controller.o = driveOpts();
-  flash(`자동차 속도 ×${cfg.drive.speedScale.toFixed(2)} · ${controller.o.cruise.toFixed(1)}cm/s`, 1500);
+  flash(`자동차 속도 ×${cfg.drive.speedScale.toFixed(2)} (${controller.o.cruise.toFixed(1)}cm/s)`, 1500);
 }
 $('speedUp').onclick = () => setSpeedScale((cfg.drive.speedScale || 1) * 1.25);
 $('speedDown').onclick = () => setSpeedScale((cfg.drive.speedScale || 1) / 1.25);
@@ -1207,7 +1207,7 @@ function setOcclusion(on) {
 $('btnOcclusion').onclick = () => {
   const now = cfg.occlusion.enabled !== false && (!hasBuildings() || cfg.occlusion.depthWithBuildings === true);
   setOcclusion(!now);
-  flash(now ? (hasBuildings() ? '깊이 가림을 껐어요 · 등록한 건물로만 가려요' : '가림 처리를 껐어요') : session && !depth.requested ? '가림 처리를 켰어요 · AR을 껐다 다시 시작하면 적용돼요' : depth.supported ? '가림 처리를 켰어요 · 건물 뒤로 가면 차가 가려져요' : '가림 처리를 켰어요 · 다만 이 기기는 깊이 인식을 지원하지 않아요', 3000);
+  flash(now ? (hasBuildings() ? '깊이 가림을 껐어요. 등록한 건물로만 가려요' : '가림 처리를 껐어요') : session && !depth.requested ? '가림 처리를 켰어요. AR을 껐다 다시 시작하면 적용돼요' : depth.supported ? '가림 처리를 켰어요. 건물 뒤로 가면 차가 가려져요' : '가림 처리를 켰어요. 다만 이 기기는 깊이 인식을 지원하지 않아요', 3000);
 };
 $('btnDepthView').onclick = () => { showDepth = !showDepth; occlusion.setShowDepth(showDepth); $('btnDepthView').classList.toggle('off', !showDepth); };
 $('btnDepthView').classList.add('off');
@@ -1227,7 +1227,7 @@ function stopHitTest() {
 $('btnHeightAuto').onclick = async () => {
   if (!fuser.ready) { flash('먼저 마커로 위치를 맞춰 주세요'); return; }
   if (!session || heightMeasure.active) return;
-  if (!(await startHitTest())) { flash('이 기기는 바닥 인식(hit-test)이 안 돼요 · 높이 −/+로 맞춰 주세요', 4000); return; }
+  if (!(await startHitTest())) { flash('이 기기는 바닥 인식(hit-test)이 안 돼요. 높이 −/+로 맞춰 주세요', 4000); return; }
   heightMeasure.active = true; heightMeasure.samples = []; heightMeasure.until = lastT + 3000;
 };
 setupMenuToggle('raim-ar-xr-menu-collapsed');
@@ -1249,7 +1249,7 @@ async function applySharedConfig(force) {
   }
 }
 applySharedConfig(false);
-$('btnExport').onclick = () => { downloadShared(cfg); $('sharedMsg').textContent = 'diorama.json을 받았어요. 이 파일을 사이트에 올리면 모든 기기가 같은 지도·경로를 써요.'; };
+$('btnExport').onclick = () => { downloadShared(cfg); $('sharedMsg').textContent = 'diorama.json을 받았어요. 이 파일을 사이트에 올리면 모든 기기가 같은 지도와 경로를 써요.'; };
 $('btnShared').onclick = () => applySharedConfig(true);
 
 // ---------- 건물 등록 (가림) ----------
@@ -1274,15 +1274,15 @@ function refreshBuild() {
   for (const el of document.querySelectorAll('#buildBar .bk-roof')) el.hidden = build.kind === 'tree';
   $('buildHelp').textContent = BUILD_HELP[build.kind];
   const list = cfg.buildings || [];
-  const cnt = Object.keys(KIND_NAME).map((k) => [k, list.filter((b) => b.kind === k).length]).filter(([, c]) => c).map(([k, c]) => `${KIND_NAME[k]} ${c}`).join(' · ');
-  $('buildStat').textContent = `등록 ${list.length}개${cnt ? ` (${cnt})` : ''} · 지금 점 ${build.pts.length}개`;
+  const cnt = Object.keys(KIND_NAME).map((k) => [k, list.filter((b) => b.kind === k).length]).filter(([, c]) => c).map(([k, c]) => `${KIND_NAME[k]} ${c}`).join(', ');
+  $('buildStat').textContent = `등록 ${list.length}개${cnt ? ` (${cnt})` : ''}, 지금 점 ${build.pts.length}개`;
   $('buildSave').disabled = !validBuilding(d);
 }
 function buildGuide() {
   const d = draftBuilding(), name = KIND_NAME[build.kind];
-  if (build.kind === 'tree') return build.pts.length ? `${name} 자리 찍음 · 높이·반지름을 맞추고 [이 모양 저장]` : `조준점(+)을 ${name} 줄기 자리에 맞추고 톡`;
-  if (build.pts.length < 3) return `조준점(+)을 ${name} 바닥 모서리에 맞추고 톡 · ${build.pts.length}/3`;
-  return validBuilding(d) ? `${name} 모양(분홍)이 실제와 겹치나요? · 높이를 맞추고 [이 모양 저장]` : `${name}: 높이를 확인해 주세요`;
+  if (build.kind === 'tree') return build.pts.length ? `${name} 자리 찍음. 높이와 반지름을 맞추고 [이 모양 저장]` : `조준점(+)을 ${name} 줄기 자리에 맞추고 톡`;
+  if (build.pts.length < 3) return `조준점(+)을 ${name} 바닥 모서리에 맞추고 톡. ${build.pts.length}/3`;
+  return validBuilding(d) ? `${name} 모양(분홍)이 실제와 겹치나요? 높이를 맞추고 [이 모양 저장]` : `${name}: 높이를 확인해 주세요`;
 }
 function setBuild(on) {
   build.active = on; build.pts = [];
@@ -1308,7 +1308,7 @@ function measureBuildHeight(inputId) {
   const c = build.kind === 'tree' || build.pts.length < 3 ? centroid(build.pts) : centroid(footprint(d));
   const { O, D } = rayInRoad(fuser.result, lastCenterRay.o, lastCenterRay.d);
   const z = heightOnVertical(O, D, c[0], c[1]);
-  if (z === null || z - roadH() <= 0.2) { flash('높이를 못 쟀어요 · 조준점을 꼭대기 끝에 맞추고 옆에서 비스듬히 봐 주세요'); return; }
+  if (z === null || z - roadH() <= 0.2) { flash('높이를 못 쟀어요. 조준점을 꼭대기 끝에 맞추고 옆에서 비스듬히 봐 주세요'); return; }
   $(inputId).value = (z - roadH()).toFixed(1);
   refreshBuild();
   flash(`높이 ${(z - roadH()).toFixed(1)}cm`, 1500);
@@ -1325,13 +1325,13 @@ $('buildSave').onclick = () => {
   if (!validBuilding(d)) return;
   cfg.buildings = [...(cfg.buildings || []), d];
   save(); buildingLayer.set(cfg.buildings); build.pts = []; refreshBuild(); showOcclusionButton();
-  flash(`${KIND_NAME[d.kind]}을(를) 저장했어요 · 모두 ${cfg.buildings.length}개${session && depth.requested ? ' · 깊이 가림은 다음 AR 시작부터 꺼져요' : ''}`, 2500);
+  flash(`${KIND_NAME[d.kind]}을(를) 저장했어요. 모두 ${cfg.buildings.length}개${session && depth.requested ? '. 깊이 가림은 다음 AR 시작부터 꺼져요' : ''}`, 2500);
 };
 $('buildDelLast').onclick = () => {
   if (!(cfg.buildings || []).length) return;
   cfg.buildings = cfg.buildings.slice(0, -1);
   save(); buildingLayer.set(cfg.buildings); refreshBuild(); showOcclusionButton();
-  flash(`마지막 모양을 지웠어요 · ${cfg.buildings.length}개 남음`, 2000);
+  flash(`마지막 모양을 지웠어요. ${cfg.buildings.length}개 남음`, 2000);
 };
 $('btnShowBuild').onclick = () => {
   showBuildings = !showBuildings;

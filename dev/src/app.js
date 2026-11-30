@@ -100,7 +100,7 @@ const driveOpts = () => driveOptsOf(cfg);
 const carDims = () => carDimsOf(cfg);
 const clearance = () => clearanceOf(cfg);
 
-// keepProgress: 차 크기·도로 높이만 바뀐 경우(같은 지도·경로). 차 위치와 추적 중인 바리케이드를 그대로 둔다
+// keepProgress: 차 크기·도로 높이만 바뀐 경우(같은 지도와 경로). 차 위치와 추적 중인 바리케이드를 그대로 둔다
 // (바리케이드를 잊으면, 화면 밖에서 '기억 중'이던 바리케이드를 차가 그냥 지나감)
 function rebuildWorld(keepProgress = true) {
   const frac = controller && P ? controller.s / P.length : 0;
@@ -365,45 +365,45 @@ function updateHud(now, tracking) {
     const st = mapping.mapper.status();
     const visible = lastMarkers.filter((m) => !cfg.barricade.markerIds.includes(m.id)).length;
     if (!holdStatus) {
-      $('status').textContent = mapping.busy ? '계산 중…' : visible >= 2 ? '좋아요 · 계속 천천히 옆으로 이동하세요'
+      $('status').textContent = mapping.busy ? '계산 중…' : visible >= 2 ? '좋아요. 계속 천천히 옆으로 이동하세요'
         : visible === 1 ? '이웃한 마커가 함께 보이게 조금 물러나세요' : '테두리의 마커를 비춰 주세요';
       $('status').classList.toggle('warn', visible < 2);
     }
     $('mapInfo').textContent = st.refId === null ? '아직 본 마커가 없어요'
-      : `기준 ${st.refId} · 등록 ${st.confirmed.length}개 (${st.confirmed.join(', ')})` +
-        (st.pending.length ? ` · 확인 중 ${st.pending.map((q) => q.id).join(', ')}` : '');
-    $('debug').textContent = `${fps.toFixed(0)}fps · 인식 ${detMs.toFixed(0)}ms · 저장된 장면 ${st.frames}`;
+      : `기준 ${st.refId}, 등록 ${st.confirmed.length}개 (${st.confirmed.join(', ')})` +
+        (st.pending.length ? `. 확인 중 ${st.pending.map((q) => q.id).join(', ')}` : '');
+    $('debug').textContent = `${fps.toFixed(0)}fps | 인식 ${detMs.toFixed(0)}ms | 저장된 장면 ${st.frames}`;
     return;
   }
   if (!holdStatus && !gate.on) {
     // 관람객 안내
-    const msg = !tracking ? '디오라마 가장자리의 검은 사각형 표식이 화면에 보이게 비춰 주세요'
-      : cfg.pathStale ? '아직 준비 중이에요 · 직원에게 알려 주세요'
-        : barricade && controller.state === 'stop' ? '바리케이드 앞에서 멈췄어요 · 치우면 다시 출발해요'
+    const msg = !tracking ? '도로 가장자리의 검은 네모 표식을 화면에 담아 주세요. 알아보면 차가 나타나요'
+      : cfg.pathStale ? '아직 준비 중이에요. 직원에게 알려 주세요'
+        : barricade && controller.state === 'stop' ? '바리케이드 앞에서 멈췄어요. 바리케이드를 치우면 다시 출발해요'
           : barricade && controller.state === 'brake' ? '바리케이드를 알아보고 속도를 줄이고 있어요'
-            : '자율주행차가 달리고 있어요 · 도로에 바리케이드를 세워 보세요';
+            : '자율주행차가 달리고 있어요. 길 위에 바리케이드를 세워 보세요';
     $('status').textContent = msg;
     $('status').classList.toggle('warn', !tracking || cfg.pathStale);
   } else if (!holdStatus) {
     let msg = tracking
-      ? recording.active ? (recording.snapped ? '맞춘 경로(초록) · 괜찮으면 [완료·저장]'
-        : `${aimOn ? '조준점(+)을 흰 중앙선에 맞추고 화면을 톡' : '흰 중앙선 위를 톡'} · 직선 30~50cm, 곡선 10~15cm마다 · 점 ${recording.pts.length}개(중앙선에 붙음 ${recording.pts.filter((p) => tapState.get(p) === 'ok').length}) · 한 바퀴 돌면 [중앙선 맞추기]`) : '도로 인식됨'
+      ? recording.active ? (recording.snapped ? '맞춘 경로(초록). 괜찮으면 [저장하기]'
+        : `${aimOn ? '조준점(+)을 흰 중앙선에 맞추고 화면을 톡' : '흰 중앙선 위를 톡'}. 직선 30~50cm, 곡선 10~15cm마다. 점 ${recording.pts.length}개(중앙선에 붙음 ${recording.pts.filter((p) => tapState.get(p) === 'ok').length}). 한 바퀴 돌면 [중앙선 맞추기]`) : '도로 인식됨'
       : '도로 마커를 화면에 비춰 주세요';
-    if (tracking && !recording.active && roadCount === 1) msg = '도로 인식됨 · 마커가 2개 이상 보이면 더 안정적이에요';
-    if (tracking && cfg.pathStale && !recording.active) msg = '마커 지도가 바뀌었어요 · [경로 기록]으로 새 경로를 만들어 주세요';
+    if (tracking && !recording.active && roadCount === 1) msg = '도로 인식됨. 마커가 2개 이상 보이면 더 안정적이에요';
+    if (tracking && cfg.pathStale && !recording.active) msg = '마커 지도가 바뀌었어요. [경로 기록]으로 새 경로를 만들어 주세요';
     $('status').textContent = msg;
     $('status').classList.toggle('warn', !tracking);
   }
 
-  // 인식 · 판단 · 제어 카드 (관람객도 읽을 수 있는 말로, 관리자는 자세한 값 덧붙임)
+  // 인식, 판단, 제어 카드 (관람객도 읽을 수 있는 말로, 관리자는 자세한 값 덧붙임)
   $('hudSense').textContent = (barricadeSeenNow ? '바리케이드를 찾았어요' : barricade ? '바리케이드를 기억하고 있어요' : '길 위에 장애물이 없어요') +
-    (gate.on ? ` · 도로 마커 ${roadCount}개` : '');
+    (gate.on ? ` (도로 마커 ${roadCount}개)` : '');
   const onPath = barricade && blocksPath(P, barricade, clearance());
   let judge = '가는 길이 비어 있어요';
   if (barricade && !onPath) judge = '바리케이드가 있지만 길 밖이에요';
-  if (onPath) judge = controller.gap !== null ? `길을 막고 있어요 · 앞 ${controller.gap.toFixed(1)}cm` : '길 위에 있지만 아직 멀어요';
+  if (onPath) judge = controller.gap !== null ? `길을 막고 있어요. 앞으로 ${controller.gap.toFixed(1)}cm` : '길 위에 있지만 아직 멀어요';
   $('hudJudge').textContent = judge;
-  $('hudControl').textContent = `${STATE_KO[controller.state]} · ${controller.v.toFixed(1)}cm/s`;
+  $('hudControl').textContent = `${STATE_KO[controller.state]}, ${controller.v.toFixed(1)}cm/s`;
   $('speedBar').style.transform = `scaleX(${(Math.min(100, (controller.v / controller.o.cruise) * 100) / 100).toFixed(2)})`;
   $('speedBar').className = controller.state;
   ['cardSense', 'cardJudge', 'cardControl'].forEach((id) => $(id).classList.remove('hot'));
@@ -411,7 +411,7 @@ function updateHud(now, tracking) {
   if (onPath) $('cardJudge').classList.add('hot');
   if (controller.state === 'brake') $('cardControl').classList.add('hot');
   $('cardControl').classList.toggle('stop', controller.state === 'stop');
-  $('debug').textContent = `${fps.toFixed(0)}fps · 인식 ${detMs.toFixed(0)}ms · f ${focal ? focal.toFixed(0) : '-'}${cfg.tracking.focalAuto ? (focalSamples.length >= 20 ? '(자동)' : `(보정 ${focalSamples.length}/20)`) : ''}`;
+  $('debug').textContent = `${fps.toFixed(0)}fps | 인식 ${detMs.toFixed(0)}ms | f ${focal ? focal.toFixed(0) : '-'}${cfg.tracking.focalAuto ? (focalSamples.length >= 20 ? '(자동)' : `(보정 ${focalSamples.length}/20)`) : ''}`;
 }
 
 // ---------- 루프 ----------
@@ -484,7 +484,7 @@ function snapRecording() {
     lastSnap = { ...res, method: 'stripe' };
     recording.snapped = res.pts; recording.snapWeak = res.weak;
     refreshRecordVis();
-    flash(`중앙선에 맞췄어요 · 확인 ${Math.round(res.refined * 100)}%${res.weak.some(Boolean) ? ' · 주황 부분은 중앙선을 못 봐서 이어 붙였어요' : ''} · 괜찮으면 [완료·저장]`, 5000);
+    flash(`중앙선에 맞췄어요. 확인 ${Math.round(res.refined * 100)}%${res.weak.some(Boolean) ? '. 주황 부분은 중앙선을 못 봐서 이어 붙였어요' : ''}. 괜찮으면 [저장하기]`, 5000);
     return;
   }
   const lane = snapPathToLane(mosaic, recording.pts, laneSnapOpts(cfg, mosaic));
@@ -571,14 +571,14 @@ function finishMapping() {
     if (res.focal) { cfg.tracking.focalFactor = +(res.focal / Math.max(vw, vh)).toFixed(4); cfg.tracking.focalAuto = false; }
     saveConfig();
     focalSamples = [];
-    const q = res.errorPx === null ? '' : res.errorPx < 1.5 ? '정확도 좋음' : res.errorPx < 3 ? '정확도 보통' : '정확도 낮음 · 다시 만드는 걸 권해요';
-    const warn = res.unconnected.length ? ` · 연결 안 된 마커 ${res.unconnected.join(', ')}(제외됨)` : '';
+    const q = res.errorPx === null ? '' : res.errorPx < 1.5 ? '정확도 좋음' : res.errorPx < 3 ? '정확도 보통' : '정확도 낮음, 다시 만드는 걸 권해요';
+    const warn = res.unconnected.length ? `. 연결 안 된 마커 ${res.unconnected.join(', ')}(제외됨)` : '';
     setMapping(false);
     rebuildWorld(false);
     havePose = false;
     lastMapResult = res;
     setRecording(true);
-    flash(`마커 ${res.markers.length}개 저장 · ${q}${warn} · 이제 차선 위를 탭해 경로를 만드세요`, 4000);
+    flash(`마커 ${res.markers.length}개 저장. ${q}${warn}. 이제 차선 위를 탭해 경로를 만드세요`, 4000);
   }, 30);
 }
 let lastMapResult = null;
@@ -604,7 +604,7 @@ function openMarkerSheet() {
   ];
   const cells = items.map((it) => {
     const svg = dict.generateSVG(it.id).replace('<svg ', `<svg width="${(it.size * 10) / 8}cm" height="${(it.size * 10) / 8}cm" `);
-    return `<figure>${svg}<figcaption>${it.label} · 검은 사각형 ${it.size}cm</figcaption></figure>`;
+    return `<figure>${svg}<figcaption>${it.label}, 검은 사각형 ${it.size}cm</figcaption></figure>`;
   }).join('');
   const html = `<!doctype html><html lang="ko"><meta charset="utf-8"><title>마커 인쇄</title>
 <style>@page{margin:1cm}body{font-family:system-ui,sans-serif;margin:0}figure{display:inline-block;margin:0 .6cm .6cm 0;text-align:center;break-inside:avoid}figcaption{font-size:9pt;color:#333;margin-top:2mm}p{font-size:10pt}</style>
@@ -640,7 +640,7 @@ $('cfgReset').onclick = () => {
   $('cfgMsg').textContent = '기본값(A4 테스트 시트)으로 되돌렸어요.';
 };
 $('cfgPrint').onclick = openMarkerSheet;
-$('cfgExport').onclick = () => { downloadShared(cfg); $('cfgMsg').textContent = 'diorama.json을 받았어요. 이 파일을 사이트에 올리면 모든 기기가 같은 지도·경로를 써요.'; };
+$('cfgExport').onclick = () => { downloadShared(cfg); $('cfgMsg').textContent = 'diorama.json을 받았어요. 이 파일을 사이트에 올리면 모든 기기가 같은 지도와 경로를 써요.'; };
 $('cfgShared').onclick = async () => {
   const r = await loadShared(cfg, { force: true });
   if (r.status === 'applied') { cfg = r.cfg; rebuildWorld(false); openSettings(); $('cfgMsg').textContent = `전시 설정(${sharedLabel(r.shared)})을 다시 불러왔어요.`; }
@@ -675,7 +675,7 @@ function setSpeedScale(k) {
   cfg.drive.speedScale = +Math.max(0.25, Math.min(5, k)).toFixed(2);
   saveConfig();
   controller.o = driveOpts(); // 위치·현재 속도는 그대로, 목표 속도만 바뀜
-  flash(`자동차 속도 ×${cfg.drive.speedScale.toFixed(2)} · ${controller.o.cruise.toFixed(1)}cm/s`, 1500);
+  flash(`자동차 속도 ×${cfg.drive.speedScale.toFixed(2)} (${controller.o.cruise.toFixed(1)}cm/s)`, 1500);
 }
 // 도로 높이: 마커 크기의 1/40씩 (10cm 마커 → 0.25cm)
 function setRoadHeight(h) {
@@ -683,7 +683,7 @@ function setRoadHeight(h) {
   saveConfig();
   rebuildWorld(true);
   const sz = markerSizeOf(cfg);
-  flash(`도로 높이 ${cfg.roadHeight >= 0 ? '+' : ''}${cfg.roadHeight.toFixed(sz >= 5 ? 2 : 3)}cm · 휴대폰을 움직여도 파란 경로선이 차선에 붙어 있으면 맞아요`, 2500);
+  flash(`도로 높이 ${cfg.roadHeight >= 0 ? '+' : ''}${cfg.roadHeight.toFixed(sz >= 5 ? 2 : 3)}cm. 휴대폰을 움직여도 파란 경로선이 차선에 붙어 있으면 맞아요`, 2500);
 }
 function roadStep() { return markerSizeOf(cfg) / 40; }
 $('heightUp').onclick = () => setRoadHeight(roadH() + roadStep());
@@ -705,7 +705,7 @@ $('btnSettings').onclick = openSettings;
 $('btnSettingsStart').onclick = openSettings;
 
 // ---------- 관람 모드 / 관리자 모드 ----------
-// 관람객: 시작 → 카메라 → 정해진 경로로 차가 달리는 걸 봄. 설정(⚙) → 암호 → 관리자 모드(지도·경로·차 크기·속도·높이·설정)
+// 관람객: 시작 → 카메라 → 정해진 경로로 차가 달리는 걸 봄. 설정(⚙) → 암호 → 관리자 모드(지도와 경로·차 크기·속도·높이·설정)
 const gate = createAdminGate({
   isBusy: () => recording.active || mapping.active,
   onChange: (on) => {
@@ -714,7 +714,7 @@ const gate = createAdminGate({
       if (mapping.active) setMapping(false);
       $('settings').hidden = true;
     }
-    $('versionTag').textContent = `${on ? '관리자 모드' : '관람 모드'} · ${__BUILD_DATE__} 업데이트`;
+    $('versionTag').textContent = `${on ? '관리자 모드' : '관람 모드'} | ${__BUILD_DATE__} 업데이트`;
     flashUntil = 0;
     drawOverlay();
   },
@@ -725,7 +725,7 @@ $('btnGearUI').onclick = gear;
 $('btnLeaveAdmin').onclick = () => gate.exit();
 $('btnLeaveAdminUI').onclick = () => gate.exit();
 $('btnHome').onclick = () => location.reload();
-$('versionTag').textContent = `관람 모드 · ${__BUILD_DATE__} 업데이트`;
+$('versionTag').textContent = `관람 모드 | ${__BUILD_DATE__} 업데이트`;
 // 좁은 화면에서 버튼 접기 (이 기기에만 기억)
 setupMenuToggle('raim-ar-menu-collapsed');
 $('btnFull').onclick = () => {
@@ -745,7 +745,7 @@ loadShared(cfg).then((r) => {
   if (r.status !== 'applied') return;
   cfg = r.cfg;
   if (AR) rebuildWorld(false);
-  $('sharedMsg').textContent = `전시 설정(${sharedLabel(r.shared)} 저장)을 불러왔어요 · 마커 ${cfg.roadMarkers.length}개`;
+  $('sharedMsg').textContent = `전시 설정(${sharedLabel(r.shared)} 저장)을 불러왔어요. 마커 ${cfg.roadMarkers.length}개`;
 });
 // 숨은 오류가 있으면 화면에 보이게 (현장에서 원인 찾기용)
 window.addEventListener('error', (e) => flash(`오류: ${e.message || e}`, 10000, 'warn'));

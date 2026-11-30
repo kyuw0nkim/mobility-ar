@@ -14,12 +14,12 @@
   #ui { position:fixed; inset:0; pointer-events:none; }
   #ui button, #ui input, #ui label, #ui .glass { pointer-events:auto; }
   #ui .guide { pointer-events:none; }
-  /* AR 중: 카메라 화면 위 층은 가볍게 — 큰 흐린 그림자·전환 효과를 빼서 글이 바뀔 때 다시 그리는 양을 줄임 */
+  /* AR 중: 카메라 화면 위 층은 가볍게: 큰 흐린 그림자와 전환 효과를 빼서 글이 바뀔 때 다시 그리는 양을 줄임 */
   body.in-ar #ui .glass, body.in-ar #ui .hud-card.hot, body.in-ar #ui .hud-card.stop { box-shadow:none; }
   body.in-ar #speedBar, body.in-ar .hud-card { transition:none; }
   #bottom { position:absolute; left:16px; right:16px; bottom:14px; display:grid; grid-template-columns:minmax(0, 1fr); gap:10px; align-items:end; }
   #hud { width:min(1080px, 100%); justify-self:center; }
-  /* 관리자: 왼쪽 인식·판단·제어, 오른쪽 관리자 버튼 */
+  /* 관리자: 왼쪽 인식, 판단, 제어, 오른쪽 관리자 버튼 */
   body.admin #bottom { grid-template-columns:minmax(0, 1fr) minmax(0, 470px); }
   body.admin #hud { grid-column:1; justify-self:stretch; }
   body.admin #bottom > :not(#hud) { grid-column:2; }
@@ -34,6 +34,17 @@
   .start-title { font-size: clamp(2.6rem, 7vw, 4.6rem); font-weight: 850; letter-spacing: -0.04em; color: var(--c-301); margin: 0 0 18px; text-align: center;
     text-shadow: 0 2px 24px rgba(255,255,255,.9); }
   body.admin .start-title { font-size: 2.4rem; margin-bottom: 4px; }
+  .start-lead { margin: -8px 0 2px; font-size: clamp(1.1rem, 2.2vw, 1.4rem); font-weight: 600; color: var(--fg-2); text-align: center; line-height: 1.5; }
+  /* 처음 온 관람객용: 세 단계 안내 (읽기만 하면 되고 누를 필요 없음) */
+  .how { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; width: min(920px, 100%); }
+  .how li { padding: 18px 18px 16px; display: flex; flex-direction: column; gap: 8px; text-align: left; }
+  .how .how-head { display: flex; align-items: center; gap: 10px; }
+  .how .how-num { width: 34px; height: 34px; flex-shrink: 0; border-radius: 50%; display: grid; place-items: center; background: var(--c-301); color: #fff; font-weight: 750; }
+  .how svg { width: 30px; height: 30px; color: var(--c-2985); flex-shrink: 0; margin-left: auto; }
+  .how h2 { font-size: 1.15rem; }
+  .how p { margin: 0; font-size: 1rem; line-height: 1.55; color: var(--fg-2); }
+  @media (orientation: portrait) and (max-width: 599px) { .how { grid-template-columns: minmax(0, 1fr); gap: 8px; } .how li { padding: 12px 14px; } }
+  @media (max-height: 620px) and (orientation: landscape) { .how p { font-size: .92rem; } .how li { padding: 12px 14px; } }
   /* 도안 스캔 */
   .scan-screen { position: fixed; inset: 0; background: #111; z-index: 5;
     --fh: min(calc(100vh - 236px), 120vw); --fw: calc(var(--fh) * 210 / 297); }
@@ -73,7 +84,7 @@
   .scan-bottom > :last-child { justify-self: start; }
   .scan-shot { min-height: 84px; min-width: 200px; border-radius: 999px; font-size: 1.6rem; font-weight: 750; box-shadow: 0 0 0 8px rgba(255,255,255,.35); }
   .scan-shot:disabled { opacity: .6; background: #3a4655; }
-  /* 진행 단계: 1 겉모습 → 2 앞·뒤와 실내 → 3 나만의 차 확인 (스캔·미리보기 공통) */
+  /* 진행 단계: 1 겉모습 → 2 앞뒤와 실내 → 3 나만의 차 확인 (스캔, 미리보기 공통) */
   .stepper-wrap { padding: 8px 18px; border-radius: 999px; }
   .stepper { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; gap: 8px; }
   .st { display: flex; align-items: center; gap: 8px; color: var(--fg-3); font-weight: 650; font-size: 1rem; white-space: nowrap; }
@@ -126,7 +137,10 @@
   .preview-flat .flats { display: flex; gap: 8px; justify-content: center; }
   .preview-flat canvas { width: calc(50% - 4px); max-height: 30vh; object-fit: contain; height: auto; border-radius: 6px; display: block; background: #fff; }
   .preview-flat p { margin: 6px 0 0; font-size: .9rem; }
-  .preview-hint { margin: 0; font-size: 1.05rem; line-height: 1.55; color: var(--fg-2); }
+  .preview-next { margin: 0; padding: 14px 16px; list-style: none; display: flex; flex-direction: column; gap: 10px; font-size: .98rem; line-height: 1.5; color: var(--fg-2); counter-reset: nx; }
+  .preview-next li { display: flex; gap: 10px; align-items: flex-start; }
+  .preview-next li::before { counter-increment: nx; content: counter(nx); flex-shrink: 0; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: rgba(0,68,139,.1); color: var(--c-301); font-weight: 750; font-size: .9rem; margin-top: 1px; }
+  .preview-next h3 { font-size: 1.02rem; margin-bottom: 2px; }
   .preview-buttons { display: flex; gap: 10px; }
   .preview-buttons .btn { flex: 1; }
   #btnGo { width: 100%; }
@@ -142,6 +156,13 @@
     body.admin #bottom { grid-template-columns:minmax(0, 1fr); }
     body.admin #bottom > :not(#hud) { grid-column:1; }
     .corner .btn.small { padding:6px 10px; font-size:.85rem; }
+    /* 휴대폰 세로: [이 차로 달리기]가 첫 화면 안에 들어오게 3D와 안내를 줄임 */
+    .preview-3d { min-height: 30vh; }
+    .preview-main { gap: 10px; }
+    .preview-side { gap: 10px; }
+    .preview-next { padding: 10px 12px; gap: 6px; font-size: .88rem; }
+    .preview-next h3 { font-size: .95rem; }
+    .preview-title { font-size: 1.3rem; }
   }
 </style>
 </head>
@@ -155,19 +176,31 @@
     <span></span>
     <div class="topbar-right">
       <span class="admin-badge admin-only">관리자 모드</span>
-      <button class="btn ghost round" id="btnGear" aria-label="설정 (관리자)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1.03z"/></svg></button>
+      <button class="btn ghost round" id="btnGear" aria-label="직원용 설정" title="직원용 설정"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1.03z"/></svg></button>
     </div>
   </header>
   <main class="start-main">
     <!-- 관람객: 버튼 하나. 누르면 바로 AR 시작 -->
     <section class="start-solo">
       <h1 class="start-title">도로 위의 상상</h1>
+      <p class="start-lead visitor-only">내가 색칠한 자동차가 눈앞의 도로를 스스로 달려요</p>
       <button class="btn primary start-btn" id="btnStart" disabled>시작하기</button>
       <p class="start-msg" id="startMsg" aria-live="polite"></p>
+      <ol class="how visitor-only" aria-label="이렇게 해요">
+        <li class="glass"><div class="how-head"><span class="how-num" aria-hidden="true">1</span><h2>도안 찍기</h2>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></div>
+          <p>색칠한 도안을 카메라에 비춰요. 네 모서리의 검은 무늬가 다 보이면 저절로 찍혀요.</p></li>
+        <li class="glass"><div class="how-head"><span class="how-num" aria-hidden="true">2</span><h2>내 차 확인</h2>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 15l2-5a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 5v3H3z"/><circle cx="7.5" cy="18" r="1.6"/><circle cx="16.5" cy="18" r="1.6"/></svg></div>
+          <p>내 그림이 입혀진 3D 자동차가 나와요. 마음에 들면 [이 차로 달리기]를 눌러요.</p></li>
+        <li class="glass"><div class="how-head"><span class="how-num" aria-hidden="true">3</span><h2>도로에서 달리기</h2>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3L5 21M16 3l3 18M12 4v3M12 11v3M12 18v2"/></svg></div>
+          <p>태블릿으로 도로를 비추면 내 차가 달려요. 길에 바리케이드를 놓으면 차가 알아보고 멈춰요.</p></li>
+      </ol>
     </section>
     <section class="admin-card glass admin-only" id="adminStart">
       <div class="row" style="justify-content:space-between">
-        <h2>관리자 · 전시 설정</h2>
+        <h2>관리자 화면: 전시 설정</h2>
         <button class="btn ghost small" id="btnLeaveAdmin">관람 모드로</button>
       </div>
       <div class="info-box" id="mapInfo">-</div>
@@ -176,13 +209,13 @@
       <div class="row">
         <button class="btn secondary small" id="btnExport">전시 설정 내보내기</button>
         <button class="btn ghost small" id="btnShared">전시 설정 다시 불러오기</button>
-        <button class="btn ghost small" id="btnLite" title="보급형 태블릿용: 해상도·인식 횟수를 줄이고 가림 처리를 끔">가벼운 모드</button>
+        <button class="btn ghost small" id="btnLite" title="보급형 태블릿용: 해상도와 인식 횟수를 줄이고 가림 처리를 꺼요">가벼운 모드</button>
         <button class="btn ghost small" id="btnLiteDepth" hidden title="가벼운 모드에서도 깊이 인식으로 건물 뒤의 차를 가림 (부하가 늘어요)">가벼운 모드 가림</button>
         <a class="btn ghost small" href="marker.html">마커 버전 열기</a>
         <a class="btn ghost small" href="RAIM-AR-차도안.pdf" download>차 도안 PDF</a>
       </div>
-      <p class="muted" style="margin:0;font-size:.92rem;line-height:1.55">AR을 시작하면 화면 오른쪽 아래에 관리자 버튼(지도 만들기·경로 기록·차 크기·속도·도로 높이)이 나와요.
-        여러 태블릿이 같은 지도·경로를 쓰려면 [전시 설정 내보내기]로 받은 diorama.json을 사이트에 올려요.</p>
+      <p class="muted" style="margin:0;font-size:.92rem;line-height:1.55">AR을 시작하면 화면 오른쪽 아래에 관리자 버튼(지도 만들기, 경로 기록, 차 크기, 속도, 도로 높이)이 나와요.
+        여러 태블릿이 같은 지도와 경로를 쓰려면 [전시 설정 내보내기]로 받은 diorama.json을 사이트에 올려요.</p>
     </section>
   </main>
   <p class="version-tag" id="versionTag"></p>
@@ -194,7 +227,7 @@
   <canvas id="scanOverlay"></canvas>
   <div class="scan-frame" id="scanFrame" aria-hidden="true"></div>
   <header class="scan-top">
-    <button class="btn ghost small" id="scanBack">처음으로</button>
+    <button class="btn ghost small" id="scanBack">처음 화면</button>
     <nav class="stepper-wrap glass solid" id="scanSteps" aria-label="진행 단계"></nav>
     <span></span>
   </header>
@@ -219,7 +252,7 @@
   <div class="scan-bottom">
     <span></span>
     <button class="btn primary scan-shot" id="scanShot" disabled>찍기</button>
-    <button class="btn ghost" id="scanSkip">기본 차로 달리기</button>
+    <button class="btn ghost" id="scanSkip">도안 없이 기본 차로</button>
   </div>
 </div>
 
@@ -227,7 +260,7 @@
 <div id="preview" class="preview-screen" hidden lang="ko">
   <div class="room-bg"></div>
   <header class="preview-top">
-    <button class="btn ghost small" id="previewBack">처음으로</button>
+    <button class="btn ghost small" id="previewBack">처음 화면</button>
     <nav class="stepper-wrap glass solid" id="previewSteps" aria-label="진행 단계"></nav>
     <span></span>
   </header>
@@ -236,7 +269,11 @@
     <aside class="preview-side">
       <h2 id="previewTitle" class="preview-title">나만의 차가 완성됐어요!</h2>
       <div id="previewFlatWrap" class="preview-flat glass"><div class="flats"><canvas id="previewFlat"></canvas><canvas id="previewFlat2"></canvas></div><p class="muted">찍은 도안</p></div>
-      <p class="preview-hint">AR에서 태블릿을 차에 <b>가까이</b> 가져가면 지붕이 사라지고 차 안이 보여요.</p>
+      <ol class="preview-next glass" aria-label="이제 이렇게 해요">
+        <li><div><h3>[이 차로 달리기]를 눌러요</h3>카메라가 켜져요. 권한을 묻는 창이 뜨면 [허용]을 눌러 주세요.</div></li>
+        <li><div><h3>도로 가장자리의 검은 네모 표식을 비춰요</h3>표식을 알아보면 도로 위에 내 차가 나타나 달리기 시작해요.</div></li>
+        <li><div><h3>태블릿을 차에 가까이 가져가 봐요</h3>지붕이 사라지고 차 안이 보여요. [안쪽 보기]로 미리 볼 수 있어요.</div></li>
+      </ol>
       <div class="preview-buttons">
         <button class="btn ghost lg" id="btnInside">안쪽 보기</button>
         <button class="btn ghost lg" id="btnRescan">다시 찍기</button>
@@ -254,12 +291,12 @@
   <div id="status" class="guide glass solid">-</div>
   <div class="corner-left admin-only"><span class="admin-badge">관리자 모드</span><span class="debug-line" id="debug"></span></div>
   <div class="corner">
-    <button class="btn ghost small visitor-only" id="btnRealignV">위치 다시 맞추기</button>
-    <button class="btn ghost small" id="btnExit">끝내기</button>
-    <button class="btn ghost round" id="btnGearAR" aria-label="설정 (관리자)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1.03z"/></svg></button>
+    <button class="btn ghost small visitor-only" id="btnRealignV" title="차가 도로에서 벗어나 보이면 눌러요">위치 다시 맞추기</button>
+    <button class="btn ghost small" id="btnExit" title="처음 화면으로 돌아가요">끝내기</button>
+    <button class="btn ghost round" id="btnGearAR" aria-label="직원용 설정" title="직원용 설정"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1.03z"/></svg></button>
   </div>
   <div id="bottom">
-    <!-- 인식·판단·제어 카드: 관리자 모드에서만 (관람객 화면은 차와 안내 문구만) -->
+    <!-- 인식, 판단, 제어 카드: 관리자 모드에서만 (관람객 화면은 차와 안내 문구만) -->
     <div id="hud" class="hud-cards admin-only">
       <div class="hud-card glass solid" id="cardSense"><div class="hud-head"><span class="dot">1</span><h3>인식</h3><small>무엇이 보이나</small></div><div class="hud-body" id="hudSense">-</div></div>
       <div class="hud-card glass solid" id="cardJudge"><div class="hud-head"><span class="dot">2</span><h3>판단</h3><small>길을 막고 있나</small></div><div class="hud-body" id="hudJudge">-</div></div>
@@ -289,25 +326,25 @@
     <div id="mapBar" class="admin-only" hidden>
       <div class="task-card glass solid">
         <h3>마커 지도 만들기</h3>
-        <p>디오라마 테두리의 도로 마커를 <b>하나씩</b> 40~60cm 거리에서 1~2초씩 비추세요. 이웃 마커가 같이 보일 필요 없어요. 마커 위 글씨가 초록 "등록됨"이 되면 다음 마커로.</p>
+        <p>디오라마 테두리의 도로 마커를 <b>하나씩</b> 40~60cm 거리에서 1~2초씩 비추세요. 이웃 마커가 같이 보일 필요는 없어요. 마커 위 글씨가 초록색 "등록됨"으로 바뀌면 다음 마커로 넘어가요.</p>
         <label>마커 크기(검은 사각형 한 변) <input id="arMapSize" type="number" value="8" min="1" max="50" step="0.1"> cm</label>
         <div id="mapStat" class="muted">-</div>
         <div class="row">
           <button class="btn ghost small" id="mapReset">다시 시작</button>
           <button class="btn ghost small" id="mapCancel">취소</button>
-          <button class="btn primary small" id="mapDone">완료·저장</button>
+          <button class="btn primary small" id="mapDone">저장하기</button>
         </div>
       </div>
     </div>
     <div id="setupBar" class="admin-only" hidden>
       <div class="task-card glass solid">
         <h3>한 바퀴 설치 (실험)</h3>
-        <p>도로를 비추며 테이블 둘레를 천천히 한 바퀴 걸어요. 테두리 마커는 화면에 들어오면 저절로 등록돼요. 고리가 초록이 되면 [완료·저장].</p>
+        <p>도로를 비추며 테이블 둘레를 천천히 한 바퀴 걸어요. 테두리 마커는 화면에 들어오면 저절로 등록돼요. 고리가 초록색이 되면 [저장하기]를 눌러요.</p>
         <div class="row"><label>마커 <input id="setupSize" type="number" value="8" min="1" max="50" step="0.1"> cm</label><label>도로 폭 <input id="setupRoad" type="number" value="24" min="5" max="200" step="1"> cm</label></div>
         <div class="row">
           <button class="btn ghost small" id="setupReset">다시 시작</button>
           <button class="btn ghost small" id="setupCancel">취소</button>
-          <button class="btn primary small" id="setupDone">완료·저장</button>
+          <button class="btn primary small" id="setupDone">저장하기</button>
         </div>
       </div>
     </div>
@@ -343,7 +380,7 @@
       <button id="recCancel">취소</button>
       <button id="recAim">조준점 켬</button>
       <button class="snap" id="recSnap">중앙선 맞추기</button>
-      <button class="primary" id="recDone">완료·저장</button>
+      <button class="primary" id="recDone">저장하기</button>
       <button id="recCard">카드 위치 찍기</button>
       <button id="recAuto">자동 경로</button>
       <button id="recLoop">중앙선 한 바퀴</button>
