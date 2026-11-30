@@ -37,9 +37,9 @@ export function laneSnapOpts(cfg, mosaic) {
   return { search: cfg.lane.search || size * 1.2, step: Math.max(mosaic.cell * 2, size / 10), laneWidth: cfg.lane.width || null };
 }
 export function laneSnapMessage(res) {
-  if (res.ok) return `차선에 맞췄어요 · 흰 선을 찾은 구간 ${(res.validFrac * 100).toFixed(0)}% · 차선 폭 약 ${res.laneWidth.toFixed(1)}cm`;
-  return res.reason === 'coverage' ? '경로 주변 도로를 덜 비췄어요 · 탭한 곳을 따라 천천히 한 번 더 비춘 뒤 다시 눌러 주세요'
-    : '흰 선을 찾지 못했어요 · 더 가까이서 비추거나, 탭을 더 촘촘히 해 주세요';
+  if (res.ok) return `차선에 맞췄어요. 흰 선을 찾은 구간 ${(res.validFrac * 100).toFixed(0)}%, 차선 폭 약 ${res.laneWidth.toFixed(1)}cm`;
+  return res.reason === 'coverage' ? '경로 주변 도로를 덜 비췄어요. 탭한 곳을 따라 천천히 한 번 더 비춘 뒤 다시 눌러 주세요'
+    : '흰 선을 찾지 못했어요. 더 가까이서 비추거나, 탭을 더 촘촘히 해 주세요';
 }
 
 // 좁은 화면에서 버튼 접기 (이 기기에만 기억)

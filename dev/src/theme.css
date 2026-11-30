@@ -1,5 +1,5 @@
-/* RAIM AR 자율주행 — 관람객·관리자 공통 디자인 (Autonomous Mobility Tour 디자인 토큰을 따름)
- * build.mjs가 index.html·ar.html의 <style> 맨 앞에 넣는다. */
+/* RAIM AR 자율주행: 관람객과 관리자 공통 디자인 (Autonomous Mobility Tour 디자인 토큰을 따름)
+ * build.mjs가 index.html과 ar.html의 <style> 맨 앞에 넣는다. */
 @font-face {
   font-family: "Pretendard Variable";
   src: url("assets/PretendardVariable.woff2") format("woff2-variations");
@@ -106,7 +106,7 @@ body.admin .start-btn { min-height: 76px; min-width: 240px; padding: 14px 48px; 
 .admin-card .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .info-box { background: #fff; border: 1px solid var(--inner-edge); border-radius: 12px; padding: 12px 16px; font-size: .98rem; line-height: 1.6; color: var(--fg); }
 
-/* ───── AR·카메라 화면 위 (관람객) ───── */
+/* ───── AR, 카메라 화면 위 (관람객) ───── */
 .guide {
   position: absolute; left: 50%; top: 16px; transform: translateX(-50%); max-width: calc(100vw - 320px); width: max-content;
   padding: 12px 22px; border-radius: 999px; font-size: 1.15rem; font-weight: 650; color: var(--c-301); text-align: center; line-height: 1.4;
@@ -130,7 +130,7 @@ body.admin .start-btn { min-height: 76px; min-width: 240px; padding: 14px 48px; 
 #speedBar { height: 100%; width: 100%; transform-origin: 0 50%; transform: scaleX(0); background: var(--c-319); transition: transform .2s linear; }
 #speedBar.brake { background: #e6a23c; } #speedBar.stop { background: var(--stop); }
 
-/* ───── 관리자 버튼 묶음 (AR·카메라 화면 위) ───── */
+/* ───── 관리자 버튼 묶음 (AR, 카메라 화면 위) ───── */
 .admin-panel { padding: 10px; border-radius: 14px; display: flex; flex-direction: column; gap: 8px; }
 .admin-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .admin-panel .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }

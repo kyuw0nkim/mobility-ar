@@ -50,6 +50,6 @@ export class PerfMonitor {
   text() {
     const s = this.last;
     if (!s) return '';
-    return ` · 끊김 ${s.hitches}회/5초(최대 ${s.gapMax}ms) · JS ${s.js}ms(최대 ${s.jsMax})${s.long ? ` · 막힘 ${s.long}회` : ''}${s.heapMB !== null ? ` · ${s.heapMB}MB` : ''}`;
+    return ` | 끊김 ${s.hitches}회/5초(최대 ${s.gapMax}ms) | JS ${s.js}ms(최대 ${s.jsMax})${s.long ? ` | 막힘 ${s.long}회` : ''}${s.heapMB !== null ? ` | ${s.heapMB}MB` : ''}`;
   }
 }

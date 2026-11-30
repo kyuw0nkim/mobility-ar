@@ -92,7 +92,7 @@ const first = await page.evaluate(() => ({
   titlePx: parseFloat(getComputedStyle(document.getElementById('scanGuide')).fontSize),
   photo: !!document.getElementById('scanPhoto') || !!document.getElementById('scanFile'),
 }));
-ok(first.steps.join(' > ') === 'current:겉모습 > todo:앞·뒤와 실내 > todo:나만의 차 확인', `진행 단계: ${first.steps.join(' > ')}`);
+ok(first.steps.join(' > ') === 'current:겉모습 > todo:앞뒤와 실내 > todo:나만의 차 확인', `진행 단계: ${first.steps.join(' > ')}`);
 ok(first.title === '도안 한 장을 비춰 주세요' && first.titlePx >= 24, `큰 안내 '${first.title}' (${first.titlePx}px)`);
 ok(!first.photo, '사진 고르기 없음');
 await page.screenshot({ path: `${out}/car-2a-scan-first.png` });

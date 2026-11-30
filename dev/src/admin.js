@@ -19,12 +19,12 @@ export function createAdminGate({ onChange = () => {}, rootFor = () => document.
   back.dataset.noselect = '';
   back.innerHTML = `<div class="pin-modal glass solid" role="dialog" aria-modal="true" aria-labelledby="pinTitle" lang="ko">
     <h2 id="pinTitle">관리자 모드</h2>
-    <p>암호 4자리를 눌러 주세요</p>
+    <p>전시 담당 직원이 쓰는 화면이에요.<br>암호 4자리를 눌러 주세요.</p>
     <div class="pin-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     <p class="pin-msg" aria-live="polite"></p>
     <div class="keypad">
       ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button type="button" data-k="${n}">${n}</button>`).join('')}
-      <button type="button" class="fn" data-k="cancel">취소</button>
+      <button type="button" class="fn" data-k="cancel">닫기</button>
       <button type="button" data-k="0">0</button>
       <button type="button" class="fn" data-k="back" aria-label="한 글자 지우기">지우기</button>
     </div>
@@ -55,7 +55,7 @@ export function createAdminGate({ onChange = () => {}, rootFor = () => document.
     typed += k; render();
     if (typed.length === 4) {
       if (enter(typed)) return;
-      msg.textContent = '암호가 맞지 않아요';
+      msg.textContent = '암호가 맞지 않아요. 다시 눌러 주세요';
       dots.classList.remove('shake'); void dots.offsetWidth; dots.classList.add('shake');
       setTimeout(() => { typed = ''; render(); }, 450);
     }
