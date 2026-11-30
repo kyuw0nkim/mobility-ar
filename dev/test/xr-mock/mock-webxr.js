@@ -63,10 +63,13 @@ if (window.__raimSkipScan === undefined) window.__raimSkipScan = true;
       this.ended = false;
       if (window.__mockDepth && (opts.optionalFeatures || []).includes('depth-sensing')) {
         this.enabledFeatures.push('depth-sensing');
-        this.depthUsage = 'cpu-optimized'; this.depthDataFormat = 'luminance-alpha';
+        this._depth = true;
       }
       window.__mockSession = this;
     }
+    // 실제 Chrome처럼: 깊이 인식이 안 켜진 세션에서 읽으면 오류
+    get depthUsage() { if (!this._depth) throw new DOMException('Depth sensing feature is not supported by the session.', 'InvalidStateError'); return 'cpu-optimized'; }
+    get depthDataFormat() { if (!this._depth) throw new DOMException('Depth sensing feature is not supported by the session.', 'InvalidStateError'); return 'luminance-alpha'; }
     updateRenderState(s) { Object.assign(this.renderState, s); }
     async requestReferenceSpace(type) { return { type }; }
     async requestHitTestSource() { return { cancel() {} }; }
