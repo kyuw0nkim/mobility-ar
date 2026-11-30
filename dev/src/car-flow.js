@@ -275,8 +275,20 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     try { pv.renderer.forceContextLoss(); } catch (e) { /* 무시 */ }
     pv = null;
   }
+  // AR을 시작하기 직전: 미리보기 3D를 멈추고 GPU 연결을 돌려줌. ARCore가 시작될 때 GPU 연결이 둘이면
+  // 일부 안드로이드 기기에서 AR 화면 쪽 연결이 끊겨 "AR을 준비하다 문제가 생겼어요"가 났음.
+  // 화면이 비지 않게 마지막 장면을 그림으로 남겨 둠
+  function releasePreview3D() {
+    if (!pv) return;
+    const box = $('previewCanvas').parentElement;
+    try {
+      pv.renderer.render(pv.scene, pv.camera);
+      box.style.background = `center / contain no-repeat url(${pv.renderer.domElement.toDataURL('image/png')})`;
+    } catch (e) { /* 그림을 못 남겨도 계속 */ }
+    stopPreview3D();
+  }
   function setInsideButton() { $('btnInside').textContent = pv && pv.target > 0.5 ? '지붕 닫기' : '안쪽 보기'; }
-  function closePreview() { stopPreview3D(); $('preview').hidden = true; }
+  function closePreview() { stopPreview3D(); $('previewCanvas').parentElement.style.background = ''; $('preview').hidden = true; }
 
   // ── 버튼 ──
   $('scanShot').onclick = () => capture();
@@ -292,6 +304,9 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     get painted() { return painted; },
     // AR이 시작되면 미리보기 정리 (GPU 자원을 AR에 돌려줌)
     leave() { closePreview(); close(); },
+    releaseGPU() { releasePreview3D(); },
+    // AR 시작에 실패해 미리보기에 남았으면 3D를 다시 켬
+    resume() { if (!$('preview').hidden && !pv && painted) { $('previewCanvas').parentElement.style.background = ''; startPreview3D(); } },
     reset() { painted = null; scan = { vehicle: null, ext: null, int: null }; },
     // 시험용: 사진(ImageData) 한 장으로 바로 스캔
     async scanImageData(img) {
