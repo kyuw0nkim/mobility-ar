@@ -19,6 +19,8 @@ export function carEnvironment(renderer) {
   }
   return envCache.get(renderer);
 }
+// GPU 연결(컨텍스트)이 끊겼다 돌아오면 미리 그려 둔 환경 그림도 사라지므로 다시 만들게 함
+export function forgetEnvironment(renderer) { envCache.delete(renderer); }
 
 const uvOf = (X, Y) => [X / PAPER.w, 1 - Y / PAPER.h];
 

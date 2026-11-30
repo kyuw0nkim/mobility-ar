@@ -13,7 +13,7 @@ import {
 } from './logic.js';
 import { loadConfig, storeConfig, loadShared, downloadShared, sharedLabel } from './store.js';
 import { makeCar, makeBarricadeVis, disposeObject, clearGroup, coloredLoop } from './scene.js';
-import { makeDrawnCar, carEnvironment } from './car-model.js';
+import { makeDrawnCar, carEnvironment, forgetEnvironment } from './car-model.js';
 import { paintCar } from './car-paint.js';
 import { createCarFlow, DEFAULT_VEHICLE } from './car-flow.js';
 import { BuildingLayer, KIND_NAME, valid as validBuilding, centroid, footprint, heightOnVertical, makeOccluder } from './buildings.js';
@@ -75,7 +75,17 @@ try { liteDepth = localStorage.getItem('raim-ar-lite-depth') === '1'; } catch (e
 // 건물을 등록했으면 깊이 인식은 기본으로 끔 (등록한 모양으로 가림: 지직거림 없고 가벼움). occlusion.depthWithBuildings로 같이 쓸 수 있음
 const hasBuildings = () => (cfg.buildings || []).length > 0;
 const depthWanted = () => cfg.occlusion.enabled !== false && (!hasBuildings() || cfg.occlusion.depthWithBuildings === true) && (!LITE || liteDepth);
-const renderer = new THREE.WebGLRenderer({ canvas: $('three'), alpha: true, antialias: !LITE });
+// 처음부터 AR용(xrCompatible) GPU 연결로 만든다. 아니면 AR을 시작할 때 makeXRCompatible()이 연결을 바꾸느라
+// 기기에 따라 연결이 끊기거나 실패함 (만들 수 없는 브라우저면 three.js 기본으로)
+const glContext = (() => {
+  const attrs = { xrCompatible: true, alpha: true, antialias: !LITE, depth: true, stencil: false, premultipliedAlpha: true, powerPreference: 'default' };
+  try { return $('three').getContext('webgl2', attrs) || undefined; } catch (e) { return undefined; }
+})();
+const renderer = new THREE.WebGLRenderer({ canvas: $('three'), context: glContext, alpha: true, antialias: !LITE });
+// GPU 연결이 끊겼다 돌아오면(다른 앱, 메모리 부족 등) 미리 그려 둔 환경 그림과 차를 다시 만든다 (three.js가 연결 복구는 해 줌)
+let glLost = false;
+$('three').addEventListener('webglcontextlost', () => { glLost = true; runLog.ev('error', 'GPU 연결 끊김'); });
+$('three').addEventListener('webglcontextrestored', () => { glLost = false; forgetEnvironment(renderer); try { replaceCar(); } catch (e) { /* 다음 시작 때 다시 */ } });
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.xr.enabled = true;
@@ -285,6 +295,7 @@ function startFailed(msg) {
   $('startMsg').textContent = msg;
   $('goMsg').textContent = msg;
   setStartButton('idle');
+  if (carFlow) carFlow.resume();
   runLog.startNote(msg);
 }
 // 세션 요청 이유를 사람이 읽을 말로
@@ -303,6 +314,12 @@ async function startAR() {
   $('goMsg').textContent = '';
   const t0 = performance.now();
   runLog.startNote(null);
+  // 미리보기 3D의 GPU 연결을 AR 세션을 요청하기 전에 돌려줌 (버튼을 누른 바로 그 순간이라 세션 요청은 그대로 가능)
+  if (carFlow) carFlow.releaseGPU();
+  if (glLost || renderer.getContext().isContextLost()) {
+    startFailed('화면을 다시 준비하고 있어요. 잠시 뒤 다시 눌러 주세요.');
+    return;
+  }
   // 시간이 지나도 안 열리면 포기 (그 뒤에 열리면 아래에서 바로 닫음)
   const timer = setTimeout(() => {
     if (startAttempt !== my || startState !== 'starting') return;
@@ -329,7 +346,9 @@ async function startAR() {
     reportError('AR 준비', e);
     const s2 = session;
     try { s2.end(); } catch (e2) { /* 무시 */ }
-    startFailed('AR을 준비하다 문제가 생겼어요. 다시 눌러 주세요.');
+    const lost = glLost || renderer.getContext().isContextLost();
+    startFailed((lost ? '화면을 다시 준비하고 있어요. 잠시 뒤 다시 눌러 주세요.' : 'AR을 준비하다 문제가 생겼어요. 다시 눌러 주세요.') +
+      (gate.on ? ` (${(e && (e.message || e.name)) || e})` : ''));
   }
 }
 // 세션 요청은 버튼을 누른 직후(사용자 동작 안)에 한 번에: 깊이 인식은 선택 기능이라 지원 안 하는 기기는 그냥 빠진다.
@@ -384,8 +403,13 @@ async function enterAR() {
   diorama.visible = false;
   lastT = null;
   peek = 0; lastPeekDist = null;
-  if (carFlow) carFlow.leave();
-  replaceCar();
+  // 차 만들기에서 문제가 나도 AR은 이어 감 (기본 차로)
+  try { if (carFlow) carFlow.leave(); } catch (e) { reportError('미리보기 정리', e); }
+  try { replaceCar(); } catch (e) {
+    reportError('차 만들기', e);
+    if (carFlow) carFlow.reset();
+    try { replaceCar(); } catch (e2) { /* 상자 차라도 남아 있음 */ }
+  }
   $('start').hidden = true;
   $('ui').hidden = false;
   if (cfg.pathStale) flash('경로가 없어요. 위치가 맞으면 [경로 기록]으로 만들어 주세요', 5000);
