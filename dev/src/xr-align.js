@@ -67,7 +67,8 @@ export function roadToCv(A, wc) {
 
 // 한 프레임의 관측: 마커로 구한 도로 → 카메라 자세 + 그때의 세계 ← 카메라 → 수평 디오라마 추정 {p, yaw}
 // anchor: 이번에 보인 마커들의 중심(도로 좌표). 기울기 오차가 멀리 있는 원점을 크게 흔들지 않도록 이 점을 기준으로 위치를 정한다
-export function levelEstimate(roadPose, wc, anchor) {
+// span: 보인 마커 중심끼리 가장 먼 거리(cm). 마커 2개 이상이 떨어져 보이면 방향이 그 긴 선으로 정해져 훨씬 정확함 (AlignmentFuser가 씀)
+export function levelEstimate(roadPose, wc, anchor, span = 0) {
   // 도로 → 세계 회전 = Rwc · R
   const R = [];
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) R.push(wc.R[i * 3] * roadPose.R[j] + wc.R[i * 3 + 1] * roadPose.R[3 + j] + wc.R[i * 3 + 2] * roadPose.R[6 + j]);
@@ -86,41 +87,110 @@ export function levelEstimate(roadPose, wc, anchor) {
   const L = levelRotation(yaw);
   const la = mv(L, anchor);
   const p = [Aw[0] - la[0] * CM, Aw[1] - la[1] * CM, Aw[2] - la[2] * CM];
-  return { p, yaw, tilt };
+  return { p, yaw, tilt, anchor: [anchor[0], anchor[1]], Aw, span };
+}
+
+// 도로 점(x, y; cm) ↔ 세계 점(m)을 수평 디오라마 자세 하나로 맞춤 (가중 최소제곱, 수평면에서만).
+// levelRotation 규칙으로 세계 (X, -Z) = 회전(yaw)·(x, y) + 이동 이라서 2차원 회전 맞추기와 같다. 높이는 세계 y의 가중 평균.
+// 반환 {p, yaw, rmsCm(맞춘 뒤 남는 차이)}
+export function fitLevel(road, world, w = null) {
+  const n = road.length;
+  const ww = w || road.map(() => 1);
+  let sw = 0, mx = 0, my = 0, mu = 0, mv = 0, mh = 0;
+  for (let i = 0; i < n; i++) {
+    sw += ww[i]; mx += ww[i] * road[i][0]; my += ww[i] * road[i][1];
+    mu += ww[i] * world[i][0] / CM; mv += ww[i] * -world[i][2] / CM; mh += ww[i] * world[i][1];
+  }
+  mx /= sw; my /= sw; mu /= sw; mv /= sw; mh /= sw;
+  let a = 0, b = 0;
+  for (let i = 0; i < n; i++) {
+    const x = road[i][0] - mx, y = road[i][1] - my, u = world[i][0] / CM - mu, v = -world[i][2] / CM - mv;
+    a += ww[i] * (x * u + y * v); b += ww[i] * (x * v - y * u);
+  }
+  const yaw = Math.atan2(b, a);
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const u0 = mu - (c * mx - s * my), v0 = mv - (s * mx + c * my);
+  let e = 0;
+  for (let i = 0; i < n; i++) {
+    const du = c * road[i][0] - s * road[i][1] + u0 - world[i][0] / CM, dv = s * road[i][0] + c * road[i][1] + v0 + world[i][2] / CM;
+    e += ww[i] * (du * du + dv * dv);
+  }
+  return { p: [u0 * CM, mh, -v0 * CM], yaw, rmsCm: Math.sqrt(e / sw) };
 }
 
 // 여러 프레임의 추정을 모아 하나로 (최근 것 위주, 튀는 값 제외)
+// 방향(yaw)은 마커 2개 이상이 떨어져 보인 프레임(span ≥ minSpan)이 하나라도 있으면 그것들로만 정한다.
+// 마커 1개만 보인 프레임은 방향을 바꾸지 못하고, 정한 방향으로 자기 마커 자리(위치)만 보탠다.
+// (마커 1개로 정한 방향은 8cm 네모의 모서리로 정한 것이라 1°쯤 틀리기 쉽고, 2m 떨어진 도로에서는 3cm가 됨)
 export class AlignmentFuser {
-  constructor({ keep = 90, minCount = 8 } = {}) {
-    this.keep = keep; this.minCount = minCount;
-    this.list = [];
+  // minSpan(cm): 이만큼 떨어진 마커들이 같이 보여야 '2개 기준' 프레임 (앱은 마커 한 변의 3배로 정함)
+  constructor({ keep = 90, keepMulti = 60, minCount = 8, minSpan = 24 } = {}) {
+    this.keep = keep; this.keepMulti = keepMulti; this.minCount = minCount; this.minSpan = minSpan;
+    this.list = []; this.multi = [];
     this.result = null;
   }
-  reset() { this.list = []; this.result = null; }
-  // 이미 아는 위치로 바로 맞춘 상태로 시작 (AR 지도 만들기 직후)
+  reset() { this.list = []; this.multi = []; this.result = null; }
+  // 이미 아는 위치로 바로 맞춘 상태로 시작 (AR 지도 만들기 직후). 지도 전체로 정한 방향이라 2개 기준으로 친다
   seed(A) {
-    this.list = Array.from({ length: this.minCount }, () => ({ p: A.p.slice(), yaw: A.yaw, tilt: 0, w: 1 }));
-    this.result = { p: A.p.slice(), yaw: A.yaw, n: this.minCount };
+    const e = () => ({ p: A.p.slice(), yaw: A.yaw, tilt: 0, anchor: [0, 0], Aw: A.p.slice(), span: Infinity, w: 1 });
+    this.list = Array.from({ length: this.minCount }, e);
+    this.multi = Array.from({ length: this.minCount }, e);
+    this.result = { p: A.p.slice(), yaw: A.yaw, n: this.minCount, multi: true };
   }
   // est: levelEstimate 결과, w: 신뢰도 (보인 마커 수 등)
   add(est, w = 1) {
-    if (est.tilt > 12) return false; // 바닥이 이만큼 기울어 보이면 잘못 잡힌 프레임 (디오라마는 수평)
-    this.list.push({ ...est, w });
+    if (!est || est.tilt > 12) return false; // 바닥이 이만큼 기울어 보이면 잘못 잡힌 프레임 (디오라마는 수평)
+    const e = { ...est, w };
+    if (!e.Aw) { e.anchor = [0, 0]; e.Aw = e.p.slice(); e.span = e.span || 0; }
+    this.list.push(e);
     if (this.list.length > this.keep) this.list.shift();
+    if (e.span >= this.minSpan) {
+      this.multi.push(e);
+      if (this.multi.length > this.keepMulti) this.multi.shift();
+    }
     this.result = this.fuse();
     return true;
   }
   get count() { return this.list.length; }
+  get multiCount() { return this.multi.length; }
   get ready() { return this.result !== null && this.list.length >= this.minCount; }
   fuse() {
     const L = this.list;
     if (!L.length) return null;
-    // 방향: 첫 값 기준으로 펼친 뒤 중앙값
+    const med = (a) => { const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
+    if (!this.multi.length) return this.fuseSingle();
+    // 방향: 2개 기준 프레임만. 마지막 값 기준으로 펼친 뒤 중앙값, 2° 넘게 벗어난 것 빼고 가중 평균
+    const Y = this.multi.length ? this.multi : L;
+    const y0 = Y[Y.length - 1].yaw;
+    const yaws = Y.map((e) => y0 + Math.atan2(Math.sin(e.yaw - y0), Math.cos(e.yaw - y0)));
+    const my = med(yaws);
+    let sw = 0, sy = 0;
+    Y.forEach((e, i) => {
+      if (Math.abs(yaws[i] - my) > 2 * Math.PI / 180) return;
+      const w = e.w * (0.5 + 0.5 * (i / Y.length)); // 최근 것을 조금 더
+      sw += w; sy += yaws[i] * w;
+    });
+    const yaw = sw ? sy / sw : my;
+    // 위치: 프레임마다 '보인 마커들의 중심(anchor)이 세계의 Aw에 오도록' 정한 방향으로 원점을 다시 계산
+    const R = levelRotation(yaw);
+    const ps = L.map((e) => { const la = mv(R, [e.anchor[0], e.anchor[1], 0]); return [e.Aw[0] - la[0] * CM, e.Aw[1] - la[1] * CM, e.Aw[2] - la[2] * CM]; });
+    const mp = [0, 1, 2].map((k) => med(ps.map((p) => p[k])));
+    let pw = 0; const sp = [0, 0, 0];
+    L.forEach((e, i) => {
+      const p = ps[i];
+      if (Math.hypot(p[0] - mp[0], p[1] - mp[1], p[2] - mp[2]) > 0.02) return; // 중앙값에서 2cm 넘게 벗어난 것 제외
+      const w = e.w * (0.5 + 0.5 * (i / L.length));
+      pw += w; for (let k = 0; k < 3; k++) sp[k] += p[k] * w;
+    });
+    return { p: pw ? sp.map((v) => v / pw) : mp, yaw, n: L.length, multi: true };
+  }
+  // 마커 1개씩만 보인 프레임뿐일 때 (예전 방식 그대로): 방향·위치 모두 중앙값에서 2cm·2° 넘게 벗어난 것 빼고 가중 평균
+  fuseSingle() {
+    const L = this.list;
     const y0 = L[L.length - 1].yaw;
     const yaws = L.map((e) => y0 + Math.atan2(Math.sin(e.yaw - y0), Math.cos(e.yaw - y0)));
     const med = (a) => { const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
     const my = med(yaws), mp = [0, 1, 2].map((k) => med(L.map((e) => e.p[k])));
-    // 중앙값에서 2cm·2° 넘게 벗어난 것 제외 후 가중 평균
     let sw = 0, sy = 0; const sp = [0, 0, 0];
     L.forEach((e, i) => {
       const dp = Math.hypot(e.p[0] - mp[0], e.p[1] - mp[1], e.p[2] - mp[2]);
@@ -128,8 +198,8 @@ export class AlignmentFuser {
       const w = e.w * (0.5 + 0.5 * (i / L.length)); // 최근 것을 조금 더
       sw += w; sy += yaws[i] * w; for (let k = 0; k < 3; k++) sp[k] += e.p[k] * w;
     });
-    if (sw === 0) return { p: mp, yaw: my, n: 0 };
-    return { p: sp.map((v) => v / sw), yaw: sy / sw, n: L.length };
+    if (sw === 0) return { p: mp, yaw: my, n: L.length, multi: false };
+    return { p: sp.map((v) => v / sw), yaw: sy / sw, n: L.length, multi: false };
   }
 }
 

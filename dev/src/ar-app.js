@@ -22,7 +22,7 @@ import {
   intrinsicsFromProjection, worldFromCv, levelEstimate, AlignmentFuser, roadToWorldMatrix, roadToCv, rayToRoad, rayInRoad, worldToRoad,
 } from './xr-align.js';
 import { XRCameraReader } from './xr-camera.js';
-import { XRMarkerMapper } from './xr-mapper.js';
+import { XRMarkerMapper, XRPairMapper } from './xr-mapper.js';
 import { createAdminGate } from './admin.js';
 import { DepthOcclusion, DEPTH_REQUEST, hideDepthFromThree } from './occlusion.js';
 import { DetectClient } from './detect-client.js';
@@ -56,6 +56,13 @@ function workArea(pad = Math.max(15, markerSize() * 2)) {
   return { x0: b.x0 - pad, y0: b.y0 - pad, x1: b.x1 + pad, y1: b.y1 + pad };
 }
 const inArea = (a, x, y) => x > a.x0 && x < a.x1 && y > a.y0 && y < a.y1;
+// 지도에 '한 화면에 같이 담길 만큼 가까운' 이웃 마커가 있나 (마커 한 변의 12배 = 8cm 마커면 96cm 안).
+// 없으면(마커를 멀리 몇 개만 붙인 디오라마) '2개가 같이 보이게' 안내를 하지 않음
+function mapPairable() {
+  const ms = cfg.roadMarkers, lim = markerSize() * 12;
+  for (let i = 0; i < ms.length; i++) for (let j = i + 1; j < ms.length; j++) if (Math.hypot(ms[i].x - ms[j].x, ms[i].y - ms[j].y) <= lim) return true;
+  return false;
+}
 
 // ---------- 3D ----------
 // 가벼운 모드 (기본 켬): 보급형 태블릿(갤럭시 탭 A 등)이 버티도록 부하를 줄임 — 가장자리 다듬기(안티에일리어싱) 끔,
@@ -608,7 +615,7 @@ function handleDetections(job, img, res) {
     mapping.view = {
       w: img.width, h: img.height, t: performance.now(),
       items: usable.map((m) => {
-        const n = (mp.samples.get(m.id) || []).length;
+        const n = mp.progress ? mp.progress(m.id) : (mp.samples.get(m.id) || []).length;
         const ok = mp.confirmed(m.id);
         return { c: m.c, label: m.id === mp.status().refId ? `${m.id} 기준` : ok ? `${m.id} 등록됨` : `${m.id} 확인 중 ${n}/${mp.minSamples}`, col: m.id === mp.status().refId ? '#38d9ff' : ok ? '#3ddc84' : '#ff9f0a' };
       }),
@@ -623,10 +630,15 @@ function handleDetections(job, img, res) {
     if (r.pose) {
       const vis = cfg.roadMarkers.filter((m) => road.some((q) => q.id === m.id));
       const anchor = [vis.reduce((s, m) => s + m.x, 0) / vis.length, vis.reduce((s, m) => s + m.y, 0) / vis.length, 0];
-      fuser.add(levelEstimate(r.pose, wc, anchor), r.count);
+      // 보인 마커끼리 가장 먼 거리: 마커 2개 이상이 떨어져 보이면 그 프레임으로 방향을 정함 (1개만 보인 프레임은 위치만 보탬)
+      let span = 0;
+      for (const a of vis) for (const b of vis) span = Math.max(span, Math.hypot(a.x - b.x, a.y - b.y));
+      fuser.minSpan = 3 * markerSize(); // 마커 한 변의 3배 넘게 떨어져 보여야 '2개 기준' (8cm 마커면 24cm)
+      fuser.add(levelEstimate(r.pose, wc, anchor, span), r.count);
     }
   }
   if (!fuser.ready) return;
+  if (recordAfterMap) { recordAfterMap = false; if (gate.on && !recording.active) setRecording(true); }
   // 지금 카메라에서 본 도로 자세 (마커가 안 보여도 ARCore + 맞춘 위치로 계산)
   const camPose = roadToCv(fuser.result, wc);
   // 바리케이드: 마커 10·11 → 도로 좌표. 여러 프레임 확인 후 등장, 그 자리가 보이는데 안 잡히면 해제
@@ -941,7 +953,7 @@ function updateHud(t) {
   // 위치를 맞추기 전에는 [경로 기록]이 안 된다는 걸 버튼에 표시
   const recLabel = fuser.ready ? '경로 기록' : '경로 기록 (위치 맞춘 뒤)';
   if ($('btnRecord').textContent !== recLabel) { $('btnRecord').textContent = recLabel; $('btnRecord').classList.toggle('off', !fuser.ready); }
-  if (gate.on) setText('debug', `${fps.toFixed(0)}fps | 인식 ${detMs.toFixed(0)}ms${detectClient.mode === 'worker' ? '' : '(화면 스레드)'} | 마커 ${seen}개 | 맞춤 ${fuser.count}${reader && reader.flipLocked ? '' : ' | 영상 방향 확인 중'} | 가림 ${({ on: occlusion.size ? `켬(깊이 ${occlusion.size.join('×')})` : '켬', off: '끔', unsupported: '깊이 인식 미지원', waiting: '깊이 기다리는 중' })[occlusion.status]}${perf.text()}`);
+  if (gate.on) setText('debug', `${fps.toFixed(0)}fps | 인식 ${detMs.toFixed(0)}ms${detectClient.mode === 'worker' ? '' : '(화면 스레드)'} | 마커 ${seen}개 | 맞춤 ${fuser.count}(2개 ${fuser.multiCount})${reader && reader.flipLocked ? '' : ' | 영상 방향 확인 중'} | 가림 ${({ on: occlusion.size ? `켬(깊이 ${occlusion.size.join('×')})` : '켬', off: '끔', unsupported: '깊이 인식 미지원', waiting: '깊이 기다리는 중' })[occlusion.status]}${perf.text()}`);
   // 인식, 판단, 제어 카드 (관람객도 읽을 수 있는 말로, 관리자는 자세한 값 덧붙임)
   const st = controller.state === 'drive' ? '달리는 중' : controller.state === 'brake' ? '속도를 줄이는 중' : '멈춤';
   const onPath = barricade && blocksPath(P, barricade, clearance());
@@ -963,10 +975,11 @@ function updateHud(t) {
   if (!gate.on) {
     // 관람객 안내
     if (trackingPoor) msg = '태블릿을 조금 더 천천히 움직여 주세요';
-    else if (!fuser.ready) msg = '도로 가장자리의 검은 네모 표식을 화면에 담아 주세요. 알아보면 내 차가 나타나요';
+    else if (!fuser.ready) msg = mapPairable() ? '도로 가장자리의 검은 네모 표식 2개가 함께 보이게 화면에 담아 주세요. 알아보면 내 차가 나타나요' : '도로 가장자리의 검은 네모 표식을 화면에 담아 주세요. 알아보면 내 차가 나타나요';
     else if (cfg.pathStale) msg = '아직 준비 중이에요. 직원에게 알려 주세요';
     else if (barricade && controller.state === 'stop') { msg = '바리케이드 앞에서 멈췄어요. 바리케이드를 치우면 다시 출발해요'; ok = true; }
     else if (barricade && controller.state === 'brake') { msg = '바리케이드를 알아보고 속도를 줄이고 있어요'; ok = true; }
+    else if (!fuser.result.multi && mapPairable()) { msg = '조금 뒤로 물러나 검은 네모 표식 2개가 함께 보이게 비추면 차가 더 정확히 달려요'; ok = true; }
     else { msg = '자율주행차가 달리고 있어요. 길 위에 바리케이드를 세워 보세요'; ok = true; }
   } else if (mapping.setup) {
     const st = mapping.mapper.status(), L = mapping.loop;
@@ -978,15 +991,17 @@ function updateHud(t) {
     ok = !!(L && L.ok);
   } else if (mapping.active) {
     const st = mapping.mapper.status();
-    msg = st.refId === null ? '테두리의 마커를 하나씩 1~2초씩 비춰 주세요 (같이 보일 필요 없어요)'
-      : `등록 ${st.confirmed.length}개 (${st.confirmed.join(', ')})${st.pending.length ? `. 확인 중 ${st.pending.map((q) => q.id).join(', ')}` : ''}. 다 비췄으면 [저장하기]`;
+    const one = mapping.mapper.lastCount === 1;
+    msg = st.refId === null ? '테두리의 이웃한 마커 2개가 한 화면에 같이 들어오게 비춰 주세요'
+      : (one ? '마커가 1개만 보여요. 조금 물러나 옆 마커도 같이 보이게 해 주세요. ' : '') +
+        `등록 ${st.confirmed.length}개 (${st.confirmed.join(', ')})${st.pending.length ? `. 확인 중 ${st.pending.map((q) => q.id).join(', ')}` : ''}. 2개씩 같이 비추며 한 바퀴, 처음 마커까지 오면 [저장하기]`;
     setText('mapStat', msg);
     ok = st.confirmed.length > 0;
   } else if (build.active && fuser.ready) {
     msg = buildGuide(); ok = true;
   } else if (heightMeasure.active) msg = `도로 면을 찾는 중… 도로 위를 비스듬히 비춰 주세요 (${heightMeasure.samples.length}점)`;
   else if (trackingPoor) msg = '카메라 추적이 불안정해요. 천천히 움직이며 바닥을 비춰 주세요';
-  else if (!fuser.ready) msg = `디오라마 테두리의 도로 마커를 비춰 주세요. 위치 맞추는 중 ${fuser.count}/${fuser.minCount}`;
+  else if (!fuser.ready) msg = `디오라마 테두리의 도로 마커${mapPairable() ? ' 2개가 같이 보이게' : '를'} 비춰 주세요. 위치 맞추는 중 ${fuser.count}/${fuser.minCount}`;
   else if (recording.active) {
     const cardNow = performance.now() - card.seen < 500;
     const nOk = recording.pts.filter((p) => tapState.get(p) === 'ok').length;
@@ -996,7 +1011,8 @@ function updateHud(t) {
     ok = true;
   }
   else if (cfg.pathStale) msg = '경로가 없어요. [경로 기록]으로 만들어 주세요';
-  else { msg = seen ? '위치 맞춤 완료. 마커를 볼 때마다 더 정확해져요' : '위치 맞춤 완료. 마커가 안 보여도 계속 달려요'; ok = true; }
+  else if (!fuser.result.multi && mapPairable()) { msg = '위치 맞춤(마커 1개 기준, 임시). 마커 2개가 같이 보이게 비추면 방향이 정확해져요'; ok = true; }
+  else { const k = fuser.result.multi ? '(마커 2개 기준)' : ''; msg = seen ? `위치 맞춤 완료${k}. 마커를 볼 때마다 더 정확해져요` : `위치 맞춤 완료${k}. 마커가 안 보여도 계속 달려요`; ok = true; }
   setGuide(msg, ok);
 }
 
@@ -1008,7 +1024,7 @@ $('btnExit').onclick = () => { if (session) session.end(); };
 $('btnClear').onclick = () => { barTracker.clear(); barricade = null; flash('바리케이드를 해제했어요', 1500); };
 $('btnRealign').onclick = () => { fuser.reset(); roadTracker.reset(); flash('위치를 다시 맞춰요. 도로 마커를 비춰 주세요'); };
 // 관람객: 위치 다시 맞추기 (기억 중인 바리케이드도 지움)
-$('btnRealignV').onclick = () => { fuser.reset(); roadTracker.reset(); barTracker.clear(); barricade = null; flash('위치를 다시 맞출게요. 도로 가장자리의 검은 네모 표식을 비춰 주세요', 2500); };
+$('btnRealignV').onclick = () => { fuser.reset(); roadTracker.reset(); barTracker.clear(); barricade = null; flash('위치를 다시 맞출게요. 도로 가장자리의 검은 네모 표식 2개가 함께 보이게 비춰 주세요', 2500); };
 
 // ---------- 관람 모드 / 관리자 모드 ----------
 // 관람객: 시작 → AR → 정해진 경로로 차가 달리는 걸 봄. 설정(⚙) → 암호 → 관리자 모드(지도와 경로·차 크기·속도·높이 조정)
@@ -1037,11 +1053,12 @@ $('versionTag').textContent = `관람 모드 | ${__BUILD_DATE__} 업데이트`;
 // ---------- AR 지도 만들기 ----------
 function setMapping(on) {
   if (mapping.setup) setSetup(false);
+  recordAfterMap = false;
   mapping.active = on; mapping.setup = false;
   mapping.view = null;
   if (on) {
     const size = parseFloat($('arMapSize').value) || 8;
-    mapping.mapper = new XRMarkerMapper({ size, excludeIds: [...cfg.barricade.markerIds, cfg.pathCard.id] });
+    mapping.mapper = new XRPairMapper({ size, excludeIds: [...cfg.barricade.markerIds, cfg.pathCard.id] });
   }
   $('mapBar').hidden = !on;
   $('mainButtons').hidden = on;
@@ -1051,7 +1068,7 @@ function setMapping(on) {
 function finishMapping() {
   const mp = mapping.mapper;
   const st = mp.status();
-  if (st.confirmed.length < 2) { flash('마커가 2개 이상 등록돼야 해요. 다른 마커도 비춰 주세요', 4000); return; }
+  if (st.confirmed.length < 2) { flash('마커가 2개 이상 등록돼야 해요. 이웃한 마커 2개가 한 화면에 같이 들어오게 비춰 주세요', 4000); return; }
   const res = mp.solve();
   scaleCarFromSheet(mp.size);
   cfg.roadMarkers = res.markers;
@@ -1061,12 +1078,16 @@ function finishMapping() {
   setMapping(false);
   rebuildWorld(false);
   roadTracker.reset();
-  fuser.seed(res.align); // 지도를 만든 그 위치로 바로 맞춘 상태
-  setRecording(true);
-  const q = res.estErrCm < 0.5 ? '정확도 좋음' : res.estErrCm < 1.2 ? '정확도 보통' : '정확도 낮음, 다시 만드는 걸 권해요';
-  flash(`마커 ${res.markers.length}개 지도 저장. ${q}. 초록 사각형이 실제 마커에 겹치는지 둘러본 뒤, 도로를 비추고 두 번 탭 → [자동 경로]`, 8000);
+  // 위치는 마커를 다시 보고 맞춘다 (지도 만드는 동안 ARCore가 밀렸으면, 지도를 만든 순간의 위치가 지금과 몇 cm 다를 수 있음)
+  fuser.reset();
+  recordAfterMap = true;
+  const q = res.errorCm === null ? '' : res.errorCm < 0.4 ? '정확도 좋음' : res.errorCm < 0.8 ? '정확도 보통' : '정확도 낮음, 천천히 다시 만드는 걸 권해요';
+  const warn = (res.arcoreOnly.length ? `. 마커 ${res.arcoreOnly.join(', ')}은 이웃과 같이 안 보여서 덜 정확해요(그 근처를 이웃과 같이 비추며 다시 만들면 좋아요)` : '') +
+    (res.unconnected.length ? `. 마커 ${res.unconnected.join(', ')}은 빠졌어요` : '');
+  flash(`마커 ${res.markers.length}개 지도 저장. ${q}${warn}. 마커 2개가 같이 보이게 비추면 위치가 맞춰지고 경로 기록 화면이 열려요`, 9000);
 }
 let lastMapResult = null;
+let recordAfterMap = false; // 지도 저장 뒤 위치가 맞으면 바로 경로 기록 화면으로
 // A4 시트에서 디오라마로 처음 넘어갈 때만 차 크기·속도를 마커 크기 비율로 (마커 버전과 같은 규칙)
 function scaleCarFromSheet(size) {
   const r = size / (cfg.roadMarkers[0] ? cfg.roadMarkers[0].size : size);
@@ -1171,7 +1192,7 @@ $('mapCancel').onclick = () => setMapping(false);
 $('mapDone').onclick = finishMapping;
 
 $('btnRecord').onclick = () => {
-  if (!fuser.ready) { flash('경로 기록은 위치를 맞춘 뒤에 돼요. 디오라마 테두리의 도로 마커를 1~2개 비춰 "위치 맞춤 완료"가 뜨면 다시 눌러 주세요', 6000); return; }
+  if (!fuser.ready) { flash('경로 기록은 위치를 맞춘 뒤에 돼요. 디오라마 테두리의 도로 마커를 비춰(가능하면 2개가 같이 보이게) "위치 맞춤 완료"가 뜨면 다시 눌러 주세요', 6000); return; }
   setRecording(true);
 };
 // 숨은 오류가 있으면 화면에 보이게 (현장에서 원인 찾기용)
