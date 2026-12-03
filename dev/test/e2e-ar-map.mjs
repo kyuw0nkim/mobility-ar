@@ -1,9 +1,8 @@
-// AR 지도 만들기 시험 (가짜 ARCore, A4 시트 마커 6개·3cm): 지도 만들기(이웃 2개 같이) → 위치 다시 맞춤 → 실제 배치와 비교 → 자동 경로 → 저장 → 주행
+// AR 지도 만들기 시험 (가짜 ARCore, A4 시트 마커 6개·3cm): 지도 만들기(이웃 2개 같이) → 위치 다시 맞춤 → 실제 배치와 비교
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { roadToWorld, worldToRoad, CM } from '../src/xr-align.js';
-import { DEFAULT_CONFIG, ROAD } from '../src/config.js';
-import { smoothPath } from '../src/logic.js';
+import { DEFAULT_CONFIG } from '../src/config.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const mock = readFileSync(new URL('./xr-mock/mock-webxr.js', import.meta.url), 'utf8');
 const TRUE = JSON.parse(readFileSync(new URL('./xr-mock/meta.json', import.meta.url))).TRUE;
@@ -50,30 +49,6 @@ for (const m of res.markers) {
 }
 console.log(`마커 위치 오차 최대 ${worst.toFixed(2)}cm · 방향 오차 최대 ${worstRot.toFixed(2)}° (6개)`);
 if (res.markers.length < 6 || worst > 0.6) { console.log('실패: 마커 지도 오차'); process.exitCode = 1; }
-// 새 지도로 자동 경로
-await page.waitForTimeout(2500);
-const tap = (x, y) => page.evaluate(({ x, y, TRUE }) => {
-  const v = window.__lastViewMatrix, o = [v[12], v[13], v[14]];
-  const c = Math.cos(TRUE.yaw), sn = Math.sin(TRUE.yaw);
-  const w = [TRUE.p[0] + (c * x - sn * y) * 0.01, TRUE.p[1], TRUE.p[2] + (-sn * x - c * y) * 0.01];
-  const d = [w[0] - o[0], w[1] - o[1], w[2] - o[2]]; const L = Math.hypot(...d); const z = d.map((q) => -q / L);
-  let xa = [z[2], 0, -z[0]]; const xl = Math.hypot(...xa); xa = xa.map((q) => q / xl);
-  const ya = [z[1] * xa[2] - z[2] * xa[1], z[2] * xa[0] - z[0] * xa[2], z[0] * xa[1] - z[1] * xa[0]];
-  const ev = new Event('select');
-  ev.inputSource = { targetRaySpace: { matrix: new Float32Array([...xa, 0, ...ya, 0, ...z, 0, ...o, 1]) } };
-  ev.frame = { getPose: (s) => ({ transform: { matrix: s.matrix } }) };
-  window.__mockSession.dispatchEvent(ev);
-}, { x, y, TRUE });
-await tap(12, ROAD.y0); await page.waitForTimeout(80);
-await tap(15, ROAD.y0); await page.waitForTimeout(80);
-await page.click('#recAuto'); await page.waitForTimeout(300);
-const s2 = await page.evaluate(() => window.__raimAR.state);
-if (s2.snapped) {
-  const sd = (x, y) => { const cx = (ROAD.x0 + ROAD.x1) / 2, cy = (ROAD.y0 + ROAD.y1) / 2, hx = (ROAD.x1 - ROAD.x0) / 2 - ROAD.r, hy = (ROAD.y1 - ROAD.y0) / 2 - ROAD.r; const qx = Math.abs(x - cx) - hx, qy = Math.abs(y - cy) - hy; return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - ROAD.r; };
-  const d = smoothPath(s2.snapped, true, 0.2).map((p) => { const r = worldToRoad(TRUE, roadToWorld(s2.align, [p[0], p[1], 0])); return sd(r[0], r[1]); });
-  console.log(`새 지도로 자동 경로: 한 바퀴 · 실제 도로 가운데에서 범위 ${Math.min(...d).toFixed(2)}~${Math.max(...d).toFixed(2)}cm`);
-} else console.log('자동 경로 실패:', s2.lastSnap && s2.lastSnap.reason);
-await page.click('#recDone');
-const a = (await page.evaluate(() => window.__raimAR.state)).s; await page.waitForTimeout(1000);
-console.log('저장 후 주행 거리 증가', ((await page.evaluate(() => window.__raimAR.state)).s - a).toFixed(2), 'cm · errors:', errs);
+console.log('errors:', errs);
+if (errs.length) process.exitCode = 1;
 await browser.close();

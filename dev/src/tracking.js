@@ -67,27 +67,6 @@ export class RoadPoseTracker {
   }
 }
 
-// 바닥에 평평히 놓인 마커 하나(경로 카드)의 도로 좌표. 거울 해 중 마커 면이 도로 면과 나란한 쪽을 고른다.
-// 반환 {x, y, z, tilt(°)} 또는 null
-export function solveFlatMarker(m, size, K, camPose) {
-  const local = markerCorners({ x: 0, y: 0, size, rot: 0 });
-  const Hm = homography(local.map((p) => [p[0], p[1]]), m.c);
-  if (!Hm) return null;
-  const init = poseFromHomography(Hm, K);
-  const tableFromCam = invertPose(camPose);
-  let best = null;
-  const cands = [init, flipPose(init, local)].filter(Boolean).map((s) => refinePose(K, s, local, m.c, 8)).filter((c) => c.t[2] > 0 && c.rms < 4);
-  if (!cands.length) return null;
-  const minRms = Math.min(...cands.map((c) => c.rms));
-  for (const pm of cands) {
-    if (pm.rms > minRms * 1.5 + 0.5) continue;
-    const tm = composePose(tableFromCam, pm);
-    const tilt = Math.acos(Math.max(-1, Math.min(1, tm.R[8]))) * 180 / Math.PI;
-    if (!best || tilt < best.tilt) { const c = transformPoint(tm, [0, 0, 0]); best = { x: c[0], y: c[1], z: c[2], tilt }; }
-  }
-  return best;
-}
-
 // camPose: 도로 → 카메라. 반환: 도로 좌표의 바리케이드 {x, y, dx, dy, z} 또는 null
 export function solveBarricade(markers, bc, K, camPose) {
   const local = markerCorners({ x: 0, y: 0, size: bc.markerSize, rot: 0 });

@@ -56,18 +56,6 @@ lr = await page.textContent('#lastRun');
 ok(lr.includes('끝내기 전에 멈춤') && lr.includes('카메라 영상') && lr.includes('첫 인식'), `지난 AR: ${lr.slice(0, 160)}…`);
 ok(/\d+초: \d+fps/.test(lr), '마지막 몇 초의 프레임 상태가 남음');
 
-console.log('[가벼운 모드 + 가림만 켬]');
-ok(await page.isVisible('#btnLiteDepth') && (await page.textContent('#btnLiteDepth')) === '가벼운 모드 가림 끔', '가림 버튼 (기본 끔)');
-await page.click('#btnLiteDepth');
-ok((await page.textContent('#btnLiteDepth')) === '가벼운 모드 가림 켬', '누르면 켬');
-await start();
-await page.waitForTimeout(800);
-s = await st();
-ok(s.lite && s.fbScale === 0.5 && s.depthRequested && s.occlusionStatus === 'on', `가벼운 모드 그대로 · 깊이 인식 · 가림 ${s.occlusionStatus}`);
-await page.click('#btnExit');
-await page.waitForFunction(() => !document.getElementById('start').hidden);
-lr = await page.textContent('#lastRun');
-ok(lr.includes('깊이 인식'), '지난 AR 기록에 깊이 인식 단계');
 console.log('[가벼운 모드 끔]');
 await page.click('#btnLite');
 await page.waitForFunction(() => document.getElementById('btnLite') && document.getElementById('btnLite').textContent === '가벼운 모드 끔');

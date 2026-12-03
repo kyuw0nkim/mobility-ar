@@ -3,7 +3,7 @@
 // 이 파일은 build.mjs가 cv.js·aruco.js(전역 AR)와 이어 붙여 ar.html 안에 글로 넣고, detect-client.js가 Blob 워커로 띄운다.
 // detect-client.js의 runHere()가 워커를 못 쓸 때 같은 일을 메인 스레드에서 한다 (processFrame을 함께 씀).
 import { RoadMosaic } from './lane.js';
-import { findCenterLoop, snapToStripe } from './loop.js';
+import { snapToStripe } from './loop.js';
 
 // 한 프레임 처리. state: {detector, mosaic, covT}. opts: {acc: {K, pose, area}|null}
 export function processFrame(state, img, opts, AR) {
@@ -27,12 +27,6 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
     if (d.type === 'snapPoint') {
       let res;
       try { res = state.mosaic ? snapToStripe(state.mosaic, d.p, d.opts) : { ok: false, reason: 'empty' }; } catch (err) { res = { ok: false, reason: 'error' }; }
-      self.postMessage({ id: d.id, res });
-      return;
-    }
-    if (d.type === 'findLoop') {
-      let res;
-      try { res = state.mosaic ? findCenterLoop(state.mosaic, d.opts) : { ok: false, reason: 'empty' }; } catch (err) { res = { ok: false, reason: 'error', error: String(err && err.message) }; }
       self.postMessage({ id: d.id, res });
       return;
     }

@@ -14,16 +14,13 @@ varying vec2 vUv;
 uniform sampler2D depthMap; // 화면 격자의 깊이(m), 0 = 모름. 0행 = 화면 위
 uniform float p10, p14;      // 투영 행렬 [10], [14]: 깊이(m) → NDC 깊이
 uniform float marginAbs, marginRel;
-uniform float showDepth;     // 1이면 깊이를 색으로 보여 줌 (현장 확인용)
 void main() {
   float d = texture2D(depthMap, vec2(vUv.x, 1.0 - vUv.y)).r;
   if (d <= 0.0) { gl_FragDepth = 1.0; gl_FragColor = vec4(0.0); return; }
   float dd = d + max(marginAbs, d * marginRel);   // 확실히 앞에 있는 것만 가리도록 조금 뒤로
   float ndc = (-p10 * dd + p14) / dd;            // 뷰 공간 z = -dd
   gl_FragDepth = clamp(ndc * 0.5 + 0.5, 0.0, 1.0);
-  // 깊이 보기: 가까울수록 빨강, 멀수록 파랑 (반투명)
-  float t = clamp((d - 0.2) / 1.8, 0.0, 1.0);
-  gl_FragColor = vec4(mix(vec3(1.0, 0.25, 0.1), vec3(0.1, 0.4, 1.0), t), 0.45 * showDepth);
+  gl_FragColor = vec4(0.0);
 }`;
 
 export class DepthOcclusion {
@@ -36,7 +33,7 @@ export class DepthOcclusion {
     this.tex.needsUpdate = true;
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VS, fragmentShader: FS,
-      uniforms: { depthMap: { value: this.tex }, p10: { value: -1 }, p14: { value: -0.02 }, marginAbs: { value: 0.03 }, marginRel: { value: 0.03 }, showDepth: { value: 0 } },
+      uniforms: { depthMap: { value: this.tex }, p10: { value: -1 }, p14: { value: -0.02 }, marginAbs: { value: 0.03 }, marginRel: { value: 0.03 } },
       depthTest: true, depthWrite: true, depthFunc: THREE.AlwaysDepth, colorWrite: false,
     });
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat);
@@ -49,7 +46,6 @@ export class DepthOcclusion {
   }
 
   // 화면에 깊이를 색으로 보이기 (관리자 확인용)
-  setShowDepth(on) { this.mat.uniforms.showDepth.value = on ? 1 : 0; this.mat.colorWrite = on; this.mat.needsUpdate = true; }
   setMargin(abs, rel) { this.mat.uniforms.marginAbs.value = abs; this.mat.uniforms.marginRel.value = rel; }
 
   // 매 프레임 (XR 프레임 콜백 안). enabled가 아니거나 깊이를 못 받으면 가리지 않음

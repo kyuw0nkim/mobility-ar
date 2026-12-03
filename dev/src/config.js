@@ -18,7 +18,6 @@ export const DEFAULT_CONFIG = {
     { id: 5, x: 2.4, y: 18.6, size: 3.0, rot: 0 },
   ],
   roadHeight: 0, // 도로 면이 마커 면보다 몇 cm 높은지 (화면의 [높이 −/+]로 조절)
-  pathCard: { id: 20, size: 5 }, // AR 경로 기록용 카드 마커 (차선 가운데에 놓고 1초 두면 점이 찍힘)
   barricade: {
     markerIds: [10, 11], // 앞면·뒷면
     markerSize: 3.0,

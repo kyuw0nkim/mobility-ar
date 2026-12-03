@@ -23,7 +23,7 @@ await page.waitForFunction(() => !document.getElementById('btnStart').disabled, 
 await page.click('#btnStart');
 await page.waitForFunction(() => window.__raimAR.state.ready, null, { timeout: 60000 });
 await page.click('#btnRecord');
-console.log('조준점:', (await page.evaluate(() => window.__raimAR.state.aimOn)) ? '켬' : '끔', '· 보임:', await page.isVisible('#aim'));
+console.log('조준점 보임:', await page.isVisible('#aim'));
 // 한 바퀴 걸으며 장면이 바뀔 때마다 탭 (조준점이 가리키는 곳 = 걷는 사람이 보는 곳, 중앙선에서 빗나감)
 const f0 = await page.evaluate(() => window.__mockFrame);
 let last = -1, taps = 0;
