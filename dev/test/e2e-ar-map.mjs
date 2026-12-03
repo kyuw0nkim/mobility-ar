@@ -1,4 +1,4 @@
-// AR 지도 만들기 시험 (가짜 ARCore, A4 시트 마커 6개·3cm): 지도 만들기 → 실제 배치와 비교 → 자동 경로 → 저장 → 주행
+// AR 지도 만들기 시험 (가짜 ARCore, A4 시트 마커 6개·3cm): 지도 만들기(이웃 2개 같이) → 위치 다시 맞춤 → 실제 배치와 비교 → 자동 경로 → 저장 → 주행
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { roadToWorld, worldToRoad, CM } from '../src/xr-align.js';
@@ -23,29 +23,33 @@ await page.click('#btnMapAR');
 await page.fill('#arMapSize', '3');
 await page.click('#mapReset'); // 크기 반영해 다시 시작
 const t0 = Date.now();
-await page.waitForFunction(() => { const m = window.__raimAR.state.mapping; return m && m.confirmed.length >= 6; }, null, { timeout: 20000 }).catch(() => {});
+await page.waitForFunction(() => { const m = window.__raimAR.state.mapping; return m && m.confirmed.length >= 6; }, null, { timeout: 30000 }).catch(() => {});
+await page.waitForTimeout(2000); // 이웃 2개 같이 본 장면을 조금 더 모음
 console.log(`등록까지 ${((Date.now() - t0) / 1000).toFixed(1)}초 · 상태: ${await page.textContent('#mapStat')}`);
 await page.screenshot({ path: new URL('./e2e-ar-map.png', import.meta.url).pathname });
 await page.click('#mapDone');
-await page.waitForTimeout(300);
+// 지도 저장 → 마커 2개를 같이 보고 위치를 맞추면 경로 기록 화면이 저절로 열림
+await page.waitForFunction(() => !document.getElementById('recordBar').hidden, null, { timeout: 15000 }).catch(() => {});
 const st = await page.evaluate(() => window.__raimAR.state);
 const res = st.lastMapResult;
-console.log(`지도: 마커 ${res.markers.length}개 · 추정 오차 ${res.estErrCm.toFixed(2)}cm · 높이 차 ${res.heightSpreadCm.toFixed(2)}cm · 바로 위치 맞춤 ${st.ready} · 경로 기록 화면 ${await page.isVisible('#recordBar')}`);
+console.log(`지도: 마커 ${res.markers.length}개 · 모서리 어긋남 ${res.errorCm.toFixed(2)}cm · ARCore와 차이 ${res.driftCm === null ? '-' : res.driftCm.toFixed(2)}cm · ARCore로만 ${res.arcoreOnly.length}개 · 위치 맞춤 ${st.ready}(2개 기준 ${st.align && st.align.multi}) · 경로 기록 화면 ${await page.isVisible('#recordBar')}`);
+if (!st.ready || !(await page.isVisible('#recordBar'))) { console.log('실패: 지도 저장 뒤 위치 맞춤·경로 기록 화면'); process.exitCode = 1; }
 // 실제 배치와 비교: 지도 좌표 → 세계(지도 정렬) → 참 도로 좌표
 const truthById = new Map(DEFAULT_CONFIG.roadMarkers.map((m) => [m.id, m]));
 let worst = 0, worstRot = 0;
 const rot0 = res.markers[0].rot;
 for (const m of res.markers) {
-  const w = roadToWorld(res.align, [m.x, m.y, 0]);
+  const w = roadToWorld(st.align, [m.x, m.y, 0]); // 다시 맞춘 위치로 (지도 → 세계 → 참 도로 좌표)
   const r = worldToRoad(TRUE, w);
   const tm = truthById.get(m.id);
   const e = Math.hypot(r[0] - tm.x, r[1] - tm.y);
   // 방향: 지도 정렬의 yaw 차이만큼 돌려 참 좌표계 rot와 비교
-  const dyaw = ((res.align.yaw - TRUE.yaw) * 180) / Math.PI;
+  const dyaw = ((st.align.yaw - TRUE.yaw) * 180) / Math.PI;
   let dr = m.rot + dyaw - tm.rot; dr = ((dr + 540) % 360) - 180;
   worst = Math.max(worst, e); worstRot = Math.max(worstRot, Math.abs(dr));
 }
 console.log(`마커 위치 오차 최대 ${worst.toFixed(2)}cm · 방향 오차 최대 ${worstRot.toFixed(2)}° (6개)`);
+if (res.markers.length < 6 || worst > 0.6) { console.log('실패: 마커 지도 오차'); process.exitCode = 1; }
 // 새 지도로 자동 경로
 await page.waitForTimeout(2500);
 const tap = (x, y) => page.evaluate(({ x, y, TRUE }) => {
