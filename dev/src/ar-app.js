@@ -19,7 +19,7 @@ import { createCarFlow, DEFAULT_VEHICLE } from './car-flow.js';
 import { BuildingLayer, KIND_NAME, valid as validBuilding, centroid, footprint, heightOnVertical, makeOccluder } from './buildings.js';
 import { isSheetMap } from './config.js';
 import {
-  intrinsicsFromProjection, worldFromCv, levelEstimate, AlignmentFuser, roadToWorldMatrix, roadToCv, rayToRoad, rayInRoad, worldToRoad,
+  intrinsicsFromProjection, worldFromCv, levelEstimate, AlignmentFuser, roadToWorldMatrix, roadToCv, rayToRoad, rayInRoad, worldToRoad, DriftCorrector,
 } from './xr-align.js';
 import { XRCameraReader } from './xr-camera.js';
 import { XRMarkerMapper, XRPairMapper } from './xr-mapper.js';
@@ -222,6 +222,11 @@ function rebuildWorld(keepProgress = true) {
 let session = null, refSpace = null, binding = null, reader = null, hitSource = null;
 const roadTracker = new RoadPoseTracker();
 const fuser = new AlignmentFuser();
+// 마커가 안 보이는 동안 찍은 경로 점을, 다시 마커를 보면 ARCore 밀림만큼 바로잡음 (xr-align.js)
+const drift = new DriftCorrector();
+// 마커를 안 보고 이만큼(m, 걸은 거리) 넘게 움직이면 도로 영상 모으기를 멈춤 (ARCore 밀림이 쌓인 채 모으면 중앙선이 두 겹으로 번짐)
+const DRIFT_MOSAIC_M = 1.5;
+function resetAlign() { fuser.reset(); drift.reset(); }
 let mosaicKey = null; // 도로 영상 설정 키 (실제 영상은 detectClient 쪽)
 let scanPercent = 0; // 경로 기록 중 비춘 범위(%) — 워커가 1초에 한 번 알려 줌
 let laneBusy = false; // 자동 경로·차선 맞추기 계산 중
@@ -410,7 +415,7 @@ async function enterAR() {
   gen++; inflight = null;
   perf.reset();
   document.body.classList.add('in-ar');
-  fuser.reset(); roadTracker.reset();
+  resetAlign(); roadTracker.reset();
   diorama.visible = false;
   lastT = null;
   peek = 0; lastPeekDist = null;
@@ -483,6 +488,7 @@ function onXRFrame(t, frame) {
     trackingPoor = !!pose.emulatedPosition;
     const view = pose.views[0];
     lastCenterRay = centerRay(view);
+    drift.move(lastCenterRay.o, t / 1000);
     // 초당 인식 횟수 (위치 맞춤 + 바리케이드). 가벼운 모드: 위치를 맞추기 전엔 6번(빨리 맞추게), 맞춘 뒤엔 3번, 지도와 경로 만들 때 4번
     const rate = !LITE || !fuser.ready ? 6 : mapping.active || recording.active ? 4 : 3;
     if (inflight && performance.now() - inflight.now > 3000) { if (reader) reader.cancel(); inflight = null; } // 안전장치: 결과가 안 오면 버림
@@ -574,7 +580,7 @@ function collect() {
   job.stage = 'detect';
   // 경로 기록 중: 차선 맞추기용 도로 영상 모으기 (찍은 순간의 휴대폰 자세 + 지금까지 맞춘 위치)
   let acc = null;
-  if (recording.active && !mapping.active && fuser.ready) {
+  if (recording.active && !mapping.active && fuser.ready && drift.sinceSight() < DRIFT_MOSAIC_M) {
     const K = intrinsicsFromProjection(job.proj, img.width, img.height);
     acc = { K, pose: liftPose(roadToCv(fuser.result, job.wc), roadH()), area: workArea(0) };
   } else if (mapping.setup && mapping.A0) {
@@ -634,7 +640,7 @@ function handleDetections(job, img, res) {
       let span = 0;
       for (const a of vis) for (const b of vis) span = Math.max(span, Math.hypot(a.x - b.x, a.y - b.y));
       fuser.minSpan = 3 * markerSize(); // 마커 한 변의 3배 넘게 떨어져 보여야 '2개 기준' (8cm 마커면 24cm)
-      fuser.add(levelEstimate(r.pose, wc, anchor, span), r.count);
+      if (fuser.add(levelEstimate(r.pose, wc, anchor, span), r.count) && fuser.ready && drift.sighted(fuser.result) && recording.active) refreshRecordVis();
     }
   }
   if (!fuser.ready) return;
@@ -706,6 +712,7 @@ const tapState = new WeakMap();
 function addTapPoint(q) {
   const entry = [+q[0].toFixed(2), +q[1].toFixed(2)];
   recording.pts.push(entry);
+  drift.track(entry, fuser.result, roadH());
   recording.snapped = null; recording.snapWeak = null; recording.partial = null; recording.stopAt = null;
   if (!centerLineOn(cfg)) { refreshRecordVis(); return; } // A4 시트 등: 붙이지 않음
   tapState.set(entry, 'pending');
@@ -716,7 +723,7 @@ function addTapPoint(q) {
   detectClient.snapPoint(entry.slice(), { roadWidth, guide }).then((r) => {
     if (!recording.pts.includes(entry)) return; // 그새 되돌리기
     if (r && r.ok) {
-      entry[0] = +r.x.toFixed(2); entry[1] = +r.y.toFixed(2);
+      drift.moved(entry, +r.x.toFixed(2), +r.y.toFixed(2));
       tapState.set(entry, 'ok');
     } else {
       tapState.set(entry, 'miss');
@@ -771,6 +778,7 @@ function refreshRecordVis() {
 }
 function setRecording(on) {
   recording.active = on;
+  drift.open = [];
   recording.pts = [];
   recording.snapped = null; recording.snapWeak = null;
   recording.partial = null; recording.stopAt = null;
@@ -790,7 +798,9 @@ function cardMean(windowMs) {
   return { x, y, n: h.length, spread, span: now - h[0].t };
 }
 function addCardPoint(p) {
-  recording.pts.push([+p.x.toFixed(2), +p.y.toFixed(2)]);
+  const pt = [+p.x.toFixed(2), +p.y.toFixed(2)];
+  recording.pts.push(pt);
+  drift.track(pt, fuser.result, roadH());
   recording.snapped = null; recording.partial = null; recording.stopAt = null;
   card.captured = performance.now();
   refreshRecordVis();
@@ -1005,10 +1015,13 @@ function updateHud(t) {
   else if (recording.active) {
     const cardNow = performance.now() - card.seen < 500;
     const nOk = recording.pts.filter((p) => tapState.get(p) === 'ok').length;
+    const away = drift.sinceSight();
     msg = recording.snapped ? '찾은 경로(초록). 괜찮으면 [저장하기]'
+      : away >= DRIFT_MOSAIC_M ? `마커를 안 보고 ${away.toFixed(1)}m 움직였어요. 테두리 마커를 한 번 비춰 주세요 (그동안 찍은 점은 마커를 보면 바로잡혀요)`
+      : !fuser.result.multi && mapPairable() ? '마커 2개가 같이 보이게 한 번 비춰 방향을 잡아 주세요. 그다음 찍으면 더 정확해요'
       : cardNow ? `경로 카드 보임. 1초 그대로 두면 점이 찍혀요. 점 ${recording.pts.length}개`
         : `${aimOn ? '조준점(+)을 흰 중앙선에 맞추고 화면을 톡' : '흰 중앙선 위를 톡'}. 직선 30~50cm, 곡선 10~15cm마다. 점 ${recording.pts.length}개(중앙선에 붙음 ${nOk}). 한 바퀴 돌면 [중앙선 맞추기]`;
-    ok = true;
+    ok = !(away >= DRIFT_MOSAIC_M) || !!recording.snapped;
   }
   else if (cfg.pathStale) msg = '경로가 없어요. [경로 기록]으로 만들어 주세요';
   else if (!fuser.result.multi && mapPairable()) { msg = '위치 맞춤(마커 1개 기준, 임시). 마커 2개가 같이 보이게 비추면 방향이 정확해져요'; ok = true; }
@@ -1022,9 +1035,9 @@ carFlow = createCarFlow({ getAR: () => AR, onRun: () => startAR(), onBack: () =>
 $('btnStart').onclick = () => (window.__raimSkipScan ? startAR() : carFlow.open());
 $('btnExit').onclick = () => { if (session) session.end(); };
 $('btnClear').onclick = () => { barTracker.clear(); barricade = null; flash('바리케이드를 해제했어요', 1500); };
-$('btnRealign').onclick = () => { fuser.reset(); roadTracker.reset(); flash('위치를 다시 맞춰요. 도로 마커를 비춰 주세요'); };
+$('btnRealign').onclick = () => { resetAlign(); roadTracker.reset(); flash('위치를 다시 맞춰요. 도로 마커를 비춰 주세요'); };
 // 관람객: 위치 다시 맞추기 (기억 중인 바리케이드도 지움)
-$('btnRealignV').onclick = () => { fuser.reset(); roadTracker.reset(); barTracker.clear(); barricade = null; flash('위치를 다시 맞출게요. 도로 가장자리의 검은 네모 표식 2개가 함께 보이게 비춰 주세요', 2500); };
+$('btnRealignV').onclick = () => { resetAlign(); roadTracker.reset(); barTracker.clear(); barricade = null; flash('위치를 다시 맞출게요. 도로 가장자리의 검은 네모 표식 2개가 함께 보이게 비춰 주세요', 2500); };
 
 // ---------- 관람 모드 / 관리자 모드 ----------
 // 관람객: 시작 → AR → 정해진 경로로 차가 달리는 걸 봄. 설정(⚙) → 암호 → 관리자 모드(지도와 경로·차 크기·속도·높이 조정)
@@ -1036,7 +1049,7 @@ const gate = createAdminGate({
     buildingLayer.vis.visible = on && (showBuildings || build.active);
     if (!on) { // 관람 모드로: 하던 관리 작업은 취소
       if (recording.active) setRecording(false);
-      if (mapping.setup) { setSetup(false); fuser.reset(); roadTracker.reset(); rebuildWorld(true); } else if (mapping.active) setMapping(false);
+      if (mapping.setup) { setSetup(false); resetAlign(); roadTracker.reset(); rebuildWorld(true); } else if (mapping.active) setMapping(false);
     }
     $('versionTag').textContent = `${on ? '관리자 모드' : '관람 모드'} | ${__BUILD_DATE__} 업데이트`;
     flashUntil = 0;
@@ -1079,7 +1092,7 @@ function finishMapping() {
   rebuildWorld(false);
   roadTracker.reset();
   // 위치는 마커를 다시 보고 맞춘다 (지도 만드는 동안 ARCore가 밀렸으면, 지도를 만든 순간의 위치가 지금과 몇 cm 다를 수 있음)
-  fuser.reset();
+  resetAlign();
   recordAfterMap = true;
   const q = res.errorCm === null ? '' : res.errorCm < 0.4 ? '정확도 좋음' : res.errorCm < 0.8 ? '정확도 보통' : '정확도 낮음, 천천히 다시 만드는 걸 권해요';
   const warn = (res.arcoreOnly.length ? `. 마커 ${res.arcoreOnly.join(', ')}은 이웃과 같이 안 보여서 덜 정확해요(그 근처를 이웃과 같이 비추며 다시 만들면 좋아요)` : '') +
@@ -1109,7 +1122,7 @@ function setSetup(on) {
     const size = parseFloat($('setupSize').value) || 8;
     // 걸으며 지나가는 동안만 보이니 4번 보면 등록 (멈춰 비추는 [지도 만들기]는 6번)
     mapping.mapper = new XRMarkerMapper({ size, minSamples: 4, excludeIds: [...cfg.barricade.markerIds, cfg.pathCard.id] });
-    fuser.reset(); // 기존 지도 위치는 쓰지 않음 (새 좌표계는 처음 등록된 마커로)
+    resetAlign(); // 기존 지도 위치는 쓰지 않음 (새 좌표계는 처음 등록된 마커로)
   }
   clearGroup(setupGroup);
   $('setupBar').hidden = !on;
@@ -1181,7 +1194,7 @@ $('btnSetup').onclick = () => setSetup(true);
 $('setupReset').onclick = () => setSetup(true);
 $('setupCancel').onclick = () => {
   setSetup(false);
-  fuser.reset(); roadTracker.reset(); // 설치 중 좌표계(A0)는 버리고 이전 지도로 다시 맞춤
+  resetAlign(); roadTracker.reset(); // 설치 중 좌표계(A0)는 버리고 이전 지도로 다시 맞춤
   rebuildWorld(true);
   flash('설치를 취소했어요. 도로 마커를 비추면 이전 지도로 위치를 맞춰요', 4000);
 };
@@ -1289,7 +1302,7 @@ async function applySharedConfig(force) {
   const r = await loadShared(cfg, { force });
   if (r.status === 'applied') {
     cfg = r.cfg;
-    fuser.reset(); roadTracker.reset();
+    resetAlign(); roadTracker.reset();
     rebuildWorld(false);
     describeMap();
     $('sharedMsg').textContent = `전시 설정(${sharedLabel(r.shared)} 저장)을 불러왔어요`;
