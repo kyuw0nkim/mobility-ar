@@ -37,6 +37,20 @@ if (window.__raimSkipScan === undefined) window.__raimSkipScan = true;
     getViewerPose() { const v = new FakeView(data.meta, this.i); window.__lastViewMatrix = Array.from(v.transform.matrix); return { views: [v], emulatedPosition: false }; }
     getHitTestResults() { return window.__mockHits ? window.__mockHits(this.i) : []; }
     getPose(space) { return space && space.matrix ? { transform: { matrix: space.matrix } } : null; }
+    // 앵커 ('anchors' 기능): 만든 자리 그대로. window.__mockAnchorShift = [dx, dy, dz](m)면 ARCore가 공간을 고친 것처럼 모든 앵커가 그만큼 옮겨짐
+    get trackedAnchors() { return this.session._anchors; }
+    createAnchor(pose, space) {
+      if (!this.session._anchors) return undefined;
+      const base = Float32Array.from(pose.matrix || [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, pose.position.x, pose.position.y, pose.position.z, 1]);
+      const set = this.session._anchors;
+      const a = {
+        anchorSpace: { get matrix() { const m = Float32Array.from(base); const d = window.__mockAnchorShift || [0, 0, 0]; m[12] += d[0]; m[13] += d[1]; m[14] += d[2]; return m; } },
+        delete() { set.delete(a); },
+      };
+      set.add(a);
+      window.__mockAnchorCount = set.size;
+      return Promise.resolve(a);
+    }
     // 깊이 인식 (cpu-optimized, luminance-alpha = Uint16 mm). 깊이 지도는 화면과 같은 방향(0행 = 위)이라 변환은 단위 행렬
     getDepthInformation() {
       if (this.session.depthUsage !== 'cpu-optimized') throw new Error('depth-sensing not enabled');
@@ -65,6 +79,7 @@ if (window.__raimSkipScan === undefined) window.__raimSkipScan = true;
         this.enabledFeatures.push('depth-sensing');
         this._depth = true;
       }
+      if ((opts.optionalFeatures || []).includes('anchors') && window.__mockAnchors !== false) { this.enabledFeatures.push('anchors'); this._anchors = new Set(); }
       window.__mockSession = this;
     }
     // 실제 Chrome처럼: 깊이 인식이 안 켜진 세션에서 읽으면 오류

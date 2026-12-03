@@ -21,6 +21,7 @@ import { isSheetMap } from './config.js';
 import {
   intrinsicsFromProjection, worldFromCv, levelEstimate, AlignmentFuser, roadToWorldMatrix, roadToCv, rayToRoad, rayInRoad, worldToRoad, DriftCorrector,
 } from './xr-align.js';
+import { AnchorField } from './xr-anchors.js';
 import { XRCameraReader } from './xr-camera.js';
 import { XRPairMapper } from './xr-mapper.js';
 import { createAdminGate } from './admin.js';
@@ -219,7 +220,9 @@ const fuser = new AlignmentFuser();
 const drift = new DriftCorrector();
 // 마커를 안 보고 이만큼(m, 걸은 거리) 넘게 움직이면 도로 영상 모으기를 멈춤 (ARCore 밀림이 쌓인 채 모으면 중앙선이 두 겹으로 번짐)
 const DRIFT_MOSAIC_M = 1.5;
-function resetAlign() { fuser.reset(); drift.reset(); }
+const anchors = new AnchorField();
+fuser.field = anchors; drift.field = anchors;
+function resetAlign() { fuser.reset(); drift.reset(); anchors.reset(); }
 let mosaicKey = null; // 도로 영상 설정 키 (실제 영상은 detectClient 쪽)
 let scanPercent = 0; // 경로 기록 중 비춘 범위(%) — 워커가 1초에 한 번 알려 줌
 let laneBusy = false; // 중앙선 맞추기 계산 중
@@ -352,8 +355,9 @@ async function startAR() {
 async function openSession(my) {
   const opts = {
     requiredFeatures: ['local'],
-    // hit-test는 [높이 자동] 때만 켠다 (켜 두면 ARCore가 매 프레임 바닥 찾기를 계산). anchors는 안 씀
-    optionalFeatures: ['camera-access', 'hit-test', 'dom-overlay'],
+    // hit-test는 [높이 자동] 때만 켠다 (켜 두면 ARCore가 매 프레임 바닥 찾기를 계산).
+    // anchors: ARCore가 걷는 동안 공간 인식을 고치면 맞춘 위치·찍은 점도 같이 옮기려고 (xr-anchors.js)
+    optionalFeatures: ['camera-access', 'hit-test', 'dom-overlay', 'anchors'],
     domOverlay: { root: $('ui') },
   };
   let s1;
@@ -471,6 +475,10 @@ function onXRFrame(t, frame) {
     trackingPoor = !!pose.emulatedPosition;
     const view = pose.views[0];
     lastCenterRay = centerRay(view);
+    // 앵커 자리 읽기: ARCore가 공간을 고쳤으면 맞춘 위치를 다시 계산 (마커가 안 보여도 차가 제자리에 붙어 있게)
+    const av = anchors.version;
+    anchors.update(frame, refSpace);
+    if (anchors.version !== av) fuser.refresh();
     drift.move(lastCenterRay.o, t / 1000);
     // 초당 인식 횟수 (위치 맞춤 + 바리케이드). 가벼운 모드: 위치를 맞추기 전엔 6번(빨리 맞추게), 맞춘 뒤엔 3번, 지도와 경로 만들 때 4번
     const rate = !LITE || !fuser.ready ? 6 : mapping.active || recording.active ? 4 : 3;
@@ -609,7 +617,7 @@ function handleDetections(job, img, res) {
       let span = 0;
       for (const a of vis) for (const b of vis) span = Math.max(span, Math.hypot(a.x - b.x, a.y - b.y));
       fuser.minSpan = 3 * markerSize(); // 마커 한 변의 3배 넘게 떨어져 보여야 '2개 기준' (8cm 마커면 24cm)
-      if (fuser.add(levelEstimate(r.pose, wc, anchor, span), r.count) && fuser.ready && drift.sighted(fuser.result) && recording.active) refreshRecordVis();
+      if (fuser.add(levelEstimate(r.pose, wc, anchor, span), r.count) && fuser.ready && drift.sighted(fuser.result, fuser.lastItem) && recording.active) refreshRecordVis();
     }
   }
   if (!fuser.ready) return;
@@ -825,6 +833,12 @@ const scanCoverage = () => scanPercent;
 let hudT = 0;
 // AR 화면 위 글·모양은 바뀔 때만 고친다 (같은 글을 다시 넣어도 그 층을 다시 그림)
 const shown = new Map();
+// 진단: 앵커 수와 ARCore가 앵커를 옮긴 가장 큰 거리 (크면 ARCore가 걷는 동안 공간을 크게 고친 것)
+function anchorText() {
+  if (!anchors.enabled) return ' | 앵커 미지원';
+  const a = anchors.stats();
+  return a.n ? ` | 앵커 ${a.n}(고침 ${a.maxMovedCm.toFixed(1)}cm)` : '';
+}
 function setText(id, text) { if (shown.get(id) !== text) { shown.set(id, text); $(id).textContent = text; } }
 function setClass(id, cls, on) { const k = id + '.' + cls; if (shown.get(k) !== on) { shown.set(k, on); $(id).classList.toggle(cls, on); } }
 function setGuide(msg, ok) {
@@ -844,7 +858,7 @@ function updateHud(t) {
   // 위치를 맞추기 전에는 [경로 기록]이 안 된다는 걸 버튼에 표시
   const recLabel = fuser.ready ? '경로 기록' : '경로 기록 (위치 맞춘 뒤)';
   if ($('btnRecord').textContent !== recLabel) { $('btnRecord').textContent = recLabel; $('btnRecord').classList.toggle('off', !fuser.ready); }
-  if (gate.on) setText('debug', `${fps.toFixed(0)}fps | 인식 ${detMs.toFixed(0)}ms${detectClient.mode === 'worker' ? '' : '(화면 스레드)'} | 마커 ${seen}개 | 맞춤 ${fuser.count}(2개 ${fuser.multiCount})${reader && reader.flipLocked ? '' : ' | 영상 방향 확인 중'} | 가림 ${({ on: occlusion.size ? `켬(깊이 ${occlusion.size.join('×')})` : '켬', off: '끔', unsupported: '깊이 인식 미지원', waiting: '깊이 기다리는 중' })[occlusion.status]}${perf.text()}`);
+  if (gate.on) setText('debug', `${fps.toFixed(0)}fps | 인식 ${detMs.toFixed(0)}ms${detectClient.mode === 'worker' ? '' : '(화면 스레드)'} | 마커 ${seen}개 | 맞춤 ${fuser.count}(2개 ${fuser.multiCount})${anchorText()}${reader && reader.flipLocked ? '' : ' | 영상 방향 확인 중'} | 가림 ${({ on: occlusion.size ? `켬(깊이 ${occlusion.size.join('×')})` : '켬', off: '끔', unsupported: '깊이 인식 미지원', waiting: '깊이 기다리는 중' })[occlusion.status]}${perf.text()}`);
   // 인식, 판단, 제어 카드 (관람객도 읽을 수 있는 말로, 관리자는 자세한 값 덧붙임)
   const st = controller.state === 'drive' ? '달리는 중' : controller.state === 'brake' ? '속도를 줄이는 중' : '멈춤';
   const onPath = barricade && blocksPath(P, barricade, clearance());
@@ -1173,7 +1187,7 @@ window.__raimAR = {
   setPeekRange: (near, far) => { cfg.car.peekNear = near; cfg.car.peekFar = far; }, // 시험: 지붕 열리는 거리(m), 저장 안 함
   carMaterials: () => { const a = []; carObj.traverse((o) => { if (o.isMesh) a.push(o.material.type); }); return a; },
   get state() {
-    return { roadMarkers: cfg.roadMarkers, path: cfg.path, ready: fuser.ready, count: fuser.count, align: fuser.result, s: controller.s, v: controller.v,
+    return { roadMarkers: cfg.roadMarkers, path: cfg.path, ready: fuser.ready, count: fuser.count, align: fuser.result, anchors: anchors.stats(), s: controller.s, v: controller.v,
       carState: controller.state, gap: controller.gap, barricade, barricadeSeenNow, recPts: recording.pts, snapped: recording.snapped, lastSnap, scan: scanCoverage(),
       mapping: mapping.active ? mapping.mapper.status() : null,
       lastMapResult, roadHeight: roadH(),
