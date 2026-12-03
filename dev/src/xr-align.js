@@ -119,22 +119,22 @@ export function fitLevel(road, world, w = null) {
 }
 
 // 여러 프레임의 추정을 모아 하나로 (최근 것 위주, 튀는 값 제외)
-// 방향(yaw)은 마커 2개 이상이 떨어져 보인 프레임(span ≥ minSpan)이 하나라도 있으면 그것들로만 정한다.
+// 방향(yaw)은 최근 프레임(keep개) 중 마커 2개 이상이 떨어져 보인 프레임(span ≥ minSpan)이 있으면 그것들로만 정한다.
+// (오래된 2개 프레임을 계속 쓰면, 걷는 동안 ARCore 방향이 조금씩 돌 때 예전 방향을 고집해 경로가 미끄러져 보임)
 // 마커 1개만 보인 프레임은 방향을 바꾸지 못하고, 정한 방향으로 자기 마커 자리(위치)만 보탠다.
 // (마커 1개로 정한 방향은 8cm 네모의 모서리로 정한 것이라 1°쯤 틀리기 쉽고, 2m 떨어진 도로에서는 3cm가 됨)
 export class AlignmentFuser {
   // minSpan(cm): 이만큼 떨어진 마커들이 같이 보여야 '2개 기준' 프레임 (앱은 마커 한 변의 3배로 정함)
-  constructor({ keep = 90, keepMulti = 60, minCount = 8, minSpan = 24 } = {}) {
-    this.keep = keep; this.keepMulti = keepMulti; this.minCount = minCount; this.minSpan = minSpan;
-    this.list = []; this.multi = [];
+  constructor({ keep = 90, minCount = 8, minSpan = 24 } = {}) {
+    this.keep = keep; this.minCount = minCount; this.minSpan = minSpan;
+    this.list = [];
     this.result = null;
   }
-  reset() { this.list = []; this.multi = []; this.result = null; }
+  reset() { this.list = []; this.result = null; }
   // 이미 아는 위치로 바로 맞춘 상태로 시작 (AR 지도 만들기 직후). 지도 전체로 정한 방향이라 2개 기준으로 친다
   seed(A) {
     const e = () => ({ p: A.p.slice(), yaw: A.yaw, tilt: 0, anchor: [0, 0], Aw: A.p.slice(), span: Infinity, w: 1 });
     this.list = Array.from({ length: this.minCount }, e);
-    this.multi = Array.from({ length: this.minCount }, e);
     this.result = { p: A.p.slice(), yaw: A.yaw, n: this.minCount, multi: true };
   }
   // est: levelEstimate 결과, w: 신뢰도 (보인 마커 수 등)
@@ -144,23 +144,19 @@ export class AlignmentFuser {
     if (!e.Aw) { e.anchor = [0, 0]; e.Aw = e.p.slice(); e.span = e.span || 0; }
     this.list.push(e);
     if (this.list.length > this.keep) this.list.shift();
-    if (e.span >= this.minSpan) {
-      this.multi.push(e);
-      if (this.multi.length > this.keepMulti) this.multi.shift();
-    }
     this.result = this.fuse();
     return true;
   }
   get count() { return this.list.length; }
-  get multiCount() { return this.multi.length; }
+  get multiCount() { return this.list.filter((e) => e.span >= this.minSpan).length; }
   get ready() { return this.result !== null && this.list.length >= this.minCount; }
   fuse() {
     const L = this.list;
     if (!L.length) return null;
     const med = (a) => { const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
-    if (!this.multi.length) return this.fuseSingle();
+    const Y = L.filter((e) => e.span >= this.minSpan);
+    if (!Y.length) return this.fuseSingle();
     // 방향: 2개 기준 프레임만. 마지막 값 기준으로 펼친 뒤 중앙값, 2° 넘게 벗어난 것 빼고 가중 평균
-    const Y = this.multi.length ? this.multi : L;
     const y0 = Y[Y.length - 1].yaw;
     const yaws = Y.map((e) => y0 + Math.atan2(Math.sin(e.yaw - y0), Math.cos(e.yaw - y0)));
     const my = med(yaws);

@@ -146,7 +146,9 @@ export class MarkerMapper {
       if (!H) continue;
       const K = makeK(f, cx, cy);
       const pose = refinePose(K, poseFromHomography(H, K), obj, img, 8);
-      if (!(pose.t[2] > 0) || pose.rms > 40) continue;
+      const cz = obj.reduce((a, q) => a + q[0], 0) / obj.length, cw = obj.reduce((a, q) => a + q[1], 0) / obj.length;
+      const zc = pose.R[6] * cz + pose.R[7] * cw + pose.t[2]; // 보인 마커들의 가운데가 카메라 앞에 (지도 원점은 뒤에 있을 수 있음)
+      if (!(zc > 0) || pose.rms > 40) continue;
       frames.push({ ms, p: [...rotToVec(pose.R), ...pose.t] });
     }
     if (!frames.length) return this._result(mp, null, f);
