@@ -538,7 +538,7 @@ function setMapping(on) {
   mapping.busy = false;
   if (on) {
     const size = parseFloat($('mapSize').value) || 10;
-    mapping.mapper = new MarkerMapper({ size, excludeIds: [...cfg.barricade.markerIds, cfg.pathCard.id] });
+    mapping.mapper = new MarkerMapper({ size, excludeIds: cfg.barricade.markerIds });
   }
   $('mapBar').hidden = !on;
   $('mainButtons').hidden = on;

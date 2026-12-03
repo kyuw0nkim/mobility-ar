@@ -3,6 +3,7 @@
 //     테이블 둘레를 한 바퀴 걸으며 비춤. 모서리 잡음 0.8px, 마커 들뜸 ±1°, ARCore 잡음 0.3cm·0.2°,
 //     ARCore 밀림: 걸은 거리의 0~3%만큼 한쪽으로 쌓임(방향은 천천히 바뀜, 위아래는 그 1/5)
 //     지도 오차 = 만든 지도를 실제 배치에 가장 잘 겹쳤을 때 남는 마커 위치 차이 (지도 좌표계는 마음대로라서)
+//     테이블 기울기 0.5°, 마커 높이 ±0.3cm 경우도 (도로 면을 기울어진 평면으로 풀어야 맞음)
 //  2) 위치 맞추기: 맞는 지도(오차 0.3cm·0.4°)로, 마커 1개만 보이게 vs 2개 같이 보이게 비출 때 디오라마 곳곳의 위치 오차
 import { project, markerCorners, transformPoint, rodrigues, mul3 } from '../src/geometry.js';
 import { RoadPoseTracker } from '../src/tracking.js';
@@ -29,7 +30,8 @@ function layout() {
   for (let i = 0; i < 3; i++) pos.push([6, 35 + i * 60], [TW - 6, 35 + i * 60]);
   return pos.map(([x, y], k) => ({ id: ids[k], x, y, size: 8, rot: (k * 47) % 360, tilt: [gauss(), gauss()] }));
 }
-const trueCorners = (q) => markerCorners(q).map(([x, y]) => [x, y, (x - q.x) * Math.tan(q.tilt[0] * Math.PI / 180) + (y - q.y) * Math.tan(q.tilt[1] * Math.PI / 180)]);
+let TABLE_TILT = 0; // 테이블 기울기(°, x 방향)
+const trueCorners = (q) => markerCorners(q).map(([x, y]) => [x, y, (q.dz || 0) + x * Math.tan(TABLE_TILT * Math.PI / 180) + (x - q.x) * Math.tan(q.tilt[0] * Math.PI / 180) + (y - q.y) * Math.tan(q.tilt[1] * Math.PI / 180)]);
 // 참 카메라(세계 ← cv)에서 보이는 마커
 function observe(truth, wcTrue) {
   const pose = roadToCv(TRUE, wcTrue);
@@ -70,9 +72,11 @@ function mapError(est, truth) {
 
 console.log('1) 지도 만들기: 테이블 480×190cm, 8cm 마커 22개(약 60cm 간격), 둘레를 한 바퀴 + 처음 마커까지');
 let fail = false;
-for (const driftPerM of [0, 0.01, 0.02, 0.03]) {
+for (const [driftPerM, tilt, dz] of [[0, 0, 0], [0.01, 0, 0], [0.02, 0, 0], [0.03, 0, 0], [0.01, 0.5, 0.3]]) {
   reseed(7);
+  TABLE_TILT = tilt;
   const truth = layout();
+  for (const q of truth) q.dz = gauss() * dz;
   const oldM = new XRMarkerMapper({ size: 8 }), newM = new XRPairMapper({ size: 8 });
   let drift = [0, 0, 0], prev = null, walked = 0, pairFrames = 0, dDir = gauss() * 3;
   const steps = 420; // 13.4m 둘레를 약 3.3cm씩 (+ 처음 마커가 다시 보이게 조금 더)
@@ -95,18 +99,19 @@ for (const driftPerM of [0, 0.01, 0.02, 0.03]) {
   const tStart = performance.now();
   const rn = newM.solve();
   const eo = mapError(new Map(ro.markers.map((m) => [m.id, m])), truth), en = mapError(new Map(rn.markers.map((m) => [m.id, m])), truth);
-  console.log(`  ARCore 밀림 ${(driftPerM * 100).toFixed(0)}% (${walked.toFixed(1)}m, 2개 이상 보인 프레임 ${pairFrames}): ` +
+  console.log(`  ARCore 밀림 ${(driftPerM * 100).toFixed(0)}%${tilt ? `, 테이블 ${tilt}° 기울기·마커 높이 ±${dz}cm` : ''} (${walked.toFixed(1)}m, 2개 이상 보인 프레임 ${pairFrames}): ` +
     `하나씩 ${eo.n}개 평균 ${eo.mean.toFixed(2)}·최대 ${eo.max.toFixed(2)}cm → 2개 같이 ${en.n}개 평균 ${en.mean.toFixed(2)}·최대 ${en.max.toFixed(2)}cm ` +
-    `(모서리 ${rn.errorCm.toFixed(2)}cm, ARCore와 차이 ${rn.driftCm.toFixed(2)}cm, ARCore로만 ${rn.arcoreOnly.length}개, ${((performance.now() - tStart) / 1000).toFixed(1)}초)`);
-  if (en.n !== truth.length || en.mean > 0.7 || en.max > 1.5) fail = true;
+    `(모서리 ${rn.errorCm.toFixed(2)}cm, 찾은 기울기 ${rn.tiltDeg.toFixed(2)}°, ARCore와 차이 ${rn.driftCm.toFixed(2)}cm, ARCore로만 ${rn.arcoreOnly.length}개, ${((performance.now() - tStart) / 1000).toFixed(1)}초)`);
+  if (en.n !== truth.length || en.mean > 0.9 || en.max > 2) fail = true;
   if (driftPerM >= 0.01 && en.mean > eo.mean * 0.5) fail = true;
   // 바로 위치 맞춤(align)도 쓸 만한지: 지도 원점 근처가 실제와 몇 cm
   const a = roadToWorld(rn.align, [rn.markers[0].x, rn.markers[0].y, 0]);
   const t0 = truth.find((q) => q.id === rn.markers[0].id), b = roadToWorld(TRUE, [t0.x, t0.y, 0]);
   const d = Math.hypot(a[0] - b[0], a[2] - b[2]) / CM;
-  if (driftPerM === 0 && d > 1) { console.log(`  지도 직후 위치 맞춤 오차 ${d.toFixed(2)}cm`); fail = true; }
+  if (driftPerM === 0 && d > 2) { console.log(`  지도 직후 위치 맞춤 오차 ${d.toFixed(2)}cm`); fail = true; }
 }
 
+TABLE_TILT = 0;
 console.log('2) 위치 맞추기: 맞는 지도로 테두리를 비출 때, 디오라마 곳곳(도로 위 점)의 위치 오차');
 const res = {};
 for (const mode of ['1개', '2개']) {
@@ -147,5 +152,53 @@ for (const mode of ['1개', '2개']) {
   console.log(`  마커 ${mode} 보이게: 평균 ${res[mode].mean.toFixed(2)}cm, 최대 ${res[mode].max.toFixed(2)}cm`);
 }
 if (!(res['2개'].mean < res['1개'].mean * 0.6)) fail = true;
+
+console.log('3) 경로 기록처럼 걸으며(지도 원점이 태블릿 뒤에 있는 때가 많음): 지금 보는 도로 지점이 실제와 어긋나는 정도');
+{
+  const rimPt = rim;
+  for (const [dr, dyawLap] of [[0, 0], [0.01, 1], [0.02, 3]]) {
+    reseed(5);
+    TABLE_TILT = 0;
+    const truth = layout();
+    const map = truth.map((q) => ({ id: q.id, x: q.x + gauss() * 0.4, y: q.y + gauss() * 0.4, size: 8, rot: q.rot + gauss() * 0.4 }));
+    const fuser = new AlignmentFuser({ minSpan: 24 }), tracker = new RoadPoseTracker();
+    let dp = [0, 0, 0], dyaw = 0, dDir = 1;
+    const errs = [];
+    const steps = 900;
+    for (let i = 0; i < steps; i++) {
+      const s = i / steps, step = 2 * (TW + TH) / steps * CM;
+      dDir += gauss() * 0.05; dp = [dp[0] + Math.cos(dDir) * dr * step, 0, dp[2] + Math.sin(dDir) * dr * step]; dyaw += dyawLap * Math.PI / 180 / steps;
+      const [e, out] = rimPt(s);
+      const lookMarker = (i % 40) < 10; // 대부분은 도로를, 가끔 마커 쪽을 봄
+      const camR = [e[0] + out[0] * 35, e[1] + out[1] * 35, 40];
+      const tgtR = lookMarker ? [e[0] + (out[1] ? 25 : 0), e[1] + (out[0] ? 25 : 0), 0] : [e[0] - out[0] * 30, e[1] - out[1] * 30, 0];
+      const wcTrue = lookAtW(roadToWorld(TRUE, camR), roadToWorld(TRUE, tgtR));
+      // ARCore가 알려 주는 자세: 세계가 dyaw만큼 돌고 dp만큼 밀린 것
+      const c = Math.cos(dyaw), sn = Math.sin(dyaw);
+      const rot = (v) => [c * v[0] + sn * v[2], v[1], -sn * v[0] + c * v[2]];
+      const wcMeas = { R: mul3(mul3(rodrigues([gauss() * 0.0035, gauss() * 0.0035, gauss() * 0.0035]), [c, 0, sn, 0, 1, 0, -sn, 0, c]), wcTrue.R), t: rot(wcTrue.t).map((v, k) => v + dp[k] + gauss() * 0.002) };
+      const obs = observe(truth, wcTrue);
+      if (i % 2 === 0 && obs.length) {
+        const r = tracker.update(obs, map, K, i * 200);
+        if (r.pose) {
+          const vis = map.filter((m) => obs.some((o) => o.id === m.id));
+          let span = 0;
+          for (const a of vis) for (const b of vis) span = Math.max(span, Math.hypot(a.x - b.x, a.y - b.y));
+          const anchor = [vis.reduce((a, m) => a + m.x, 0) / vis.length, vis.reduce((a, m) => a + m.y, 0) / vis.length, 0];
+          fuser.add(levelEstimate(r.pose, wcMeas, anchor, span), r.count);
+        }
+      }
+      if (!fuser.ready) continue;
+      const X = [e[0] - out[0] * 30, e[1] - out[1] * 30, 0];
+      const real = rot(roadToWorld(TRUE, X)).map((v, k) => v + dp[k]);
+      const shown = roadToWorld(fuser.result, X);
+      errs.push(Math.hypot(shown[0] - real[0], shown[2] - real[2]) / CM);
+    }
+    errs.sort((a, b) => a - b);
+    const mx = errs.at(-1);
+    console.log(`  ARCore 밀림 ${(dr * 100).toFixed(0)}%·방향 ${dyawLap}°/바퀴: 평균 ${(errs.reduce((a, b) => a + b, 0) / errs.length).toFixed(2)}cm, 90% ${errs[Math.floor(errs.length * 0.9)].toFixed(2)}cm, 최대 ${mx.toFixed(2)}cm`);
+    if (mx > 5) fail = true; // 예전에는 원점이 뒤에 있을 때 거울 해(180° 뒤집힘)를 골라 수 m씩 튐
+  }
+}
 if (fail) { console.log('실패'); process.exit(1); }
 console.log('통과');

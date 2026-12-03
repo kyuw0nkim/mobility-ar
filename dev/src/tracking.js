@@ -21,11 +21,20 @@ function roadHomography(markers, roadMarkers) {
   return { count, obj, ip, H };
 }
 
+// 보인 마커들(obj: 도로 좌표 점들)이 카메라 앞에 있는가. 지도 원점이 아니라 보인 마커로 판단해야 한다:
+// 디오라마가 크면 원점(첫 마커 자리)이 태블릿 뒤에 있는 게 흔한데, 원점으로 판단하면 맞는 답을 버리고
+// 거울에 비친 엉뚱한 답(방향이 180° 뒤집힌 것)을 골라 위치가 크게 틀어진다
+function inFront(pose, obj) {
+  const n = obj.length;
+  const c = [0, 1, 2].map((k) => obj.reduce((a, p) => a + (p[k] || 0), 0) / n);
+  return transformPoint(pose, c)[2] > 0;
+}
+
 export function solveRoadPose(markers, roadMarkers, K) {
   const { count, obj, ip, H } = roadHomography(markers, roadMarkers);
   if (!H) return { count, pose: null, H: null, nPts: obj.length };
   const pose = refinePose(K, poseFromHomography(H, K), obj, ip, 5);
-  const ok = pose.rms < 8 && pose.t[2] > 0;
+  const ok = pose.rms < 8 && inFront(pose, obj);
   return { count, pose: ok ? pose : null, H, nPts: obj.length, rms: pose.rms };
 }
 
@@ -41,7 +50,7 @@ export class RoadPoseTracker {
     const init = poseFromHomography(H, K);
     const recent = this.prev && now - this.prevTime < 500;
     const starts = [init, flipPose(init, obj), recent ? this.prev : null].filter(Boolean);
-    const cands = starts.map((s) => refinePose(K, s, obj, ip, 8)).filter((c) => c.rms < 8 && c.t[2] > 0);
+    const cands = starts.map((s) => refinePose(K, s, obj, ip, 8)).filter((c) => c.rms < 8 && inFront(c, obj));
     if (!cands.length) return { count, pose: null, H, nPts: obj.length };
     const minRms = Math.min(...cands.map((c) => c.rms));
     const ref = recent ? [this.prev.R[2], this.prev.R[5], this.prev.R[8]] : null;
@@ -56,27 +65,6 @@ export class RoadPoseTracker {
     this.prev = best; this.prevTime = now;
     return { count, pose: best, H, nPts: obj.length, rms: best.rms };
   }
-}
-
-// 바닥에 평평히 놓인 마커 하나(경로 카드)의 도로 좌표. 거울 해 중 마커 면이 도로 면과 나란한 쪽을 고른다.
-// 반환 {x, y, z, tilt(°)} 또는 null
-export function solveFlatMarker(m, size, K, camPose) {
-  const local = markerCorners({ x: 0, y: 0, size, rot: 0 });
-  const Hm = homography(local.map((p) => [p[0], p[1]]), m.c);
-  if (!Hm) return null;
-  const init = poseFromHomography(Hm, K);
-  const tableFromCam = invertPose(camPose);
-  let best = null;
-  const cands = [init, flipPose(init, local)].filter(Boolean).map((s) => refinePose(K, s, local, m.c, 8)).filter((c) => c.t[2] > 0 && c.rms < 4);
-  if (!cands.length) return null;
-  const minRms = Math.min(...cands.map((c) => c.rms));
-  for (const pm of cands) {
-    if (pm.rms > minRms * 1.5 + 0.5) continue;
-    const tm = composePose(tableFromCam, pm);
-    const tilt = Math.acos(Math.max(-1, Math.min(1, tm.R[8]))) * 180 / Math.PI;
-    if (!best || tilt < best.tilt) { const c = transformPoint(tm, [0, 0, 0]); best = { x: c[0], y: c[1], z: c[2], tilt }; }
-  }
-  return best;
 }
 
 // camPose: 도로 → 카메라. 반환: 도로 좌표의 바리케이드 {x, y, dx, dy, z} 또는 null

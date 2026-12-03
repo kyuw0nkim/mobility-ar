@@ -13,10 +13,12 @@ async function pressAndWatch(page, key, label) {
   const st = () => page.evaluate((k) => window[k].state, key);
   const g0 = (await st()).gpu.geometries;
   const b0 = (await st()).barricade;
-  await page.click('#carBigger'); await page.click('#heightUp');
+  // AR 버전에는 [높이 −/+]가 없음 ([높이 자동]만): [차 +]만 눌러 봄
+  const hasHeight = !!(await page.$('#heightUp'));
+  await page.click('#carBigger'); if (hasHeight) await page.click('#heightUp');
   const r = [];
   for (let i = 0; i < 6; i++) { await page.waitForTimeout(100); r.push(await st()); }
-  ok(b0 && r.every((s) => s.barricade), `${label}: [차 +]·[높이 +] 뒤에도 바리케이드 기억`);
+  ok(b0 && r.every((s) => s.barricade), `${label}: [차 +]${hasHeight ? '·[높이 +]' : ''} 뒤에도 바리케이드 기억`);
   ok(r.every((s) => s.carState === 'stop'), `${label}: 계속 멈춰 있음 (${r.map((s) => s.carState).join(',')})`);
   for (let i = 0; i < 5; i++) { await page.click('#carBigger'); await page.click('#carSmaller'); }
   await page.waitForTimeout(300);

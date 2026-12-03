@@ -119,22 +119,23 @@ export function fitLevel(road, world, w = null) {
 }
 
 // 여러 프레임의 추정을 모아 하나로 (최근 것 위주, 튀는 값 제외)
-// 방향(yaw)은 마커 2개 이상이 떨어져 보인 프레임(span ≥ minSpan)이 하나라도 있으면 그것들로만 정한다.
+// 방향(yaw)은 최근 프레임(keep개) 중 마커 2개 이상이 떨어져 보인 프레임(span ≥ minSpan)이 있으면 그것들로만 정한다.
+// (오래된 2개 프레임을 계속 쓰면, 걷는 동안 ARCore 방향이 조금씩 돌 때 예전 방향을 고집해 경로가 미끄러져 보임)
 // 마커 1개만 보인 프레임은 방향을 바꾸지 못하고, 정한 방향으로 자기 마커 자리(위치)만 보탠다.
 // (마커 1개로 정한 방향은 8cm 네모의 모서리로 정한 것이라 1°쯤 틀리기 쉽고, 2m 떨어진 도로에서는 3cm가 됨)
 export class AlignmentFuser {
   // minSpan(cm): 이만큼 떨어진 마커들이 같이 보여야 '2개 기준' 프레임 (앱은 마커 한 변의 3배로 정함)
-  constructor({ keep = 90, keepMulti = 60, minCount = 8, minSpan = 24 } = {}) {
-    this.keep = keep; this.keepMulti = keepMulti; this.minCount = minCount; this.minSpan = minSpan;
-    this.list = []; this.multi = [];
+  constructor({ keep = 90, minCount = 8, minSpan = 24, posKeep = 45, posTau = 20 } = {}) {
+    this.posKeep = posKeep; this.posTau = posTau;
+    this.keep = keep; this.minCount = minCount; this.minSpan = minSpan;
+    this.list = [];
     this.result = null;
   }
-  reset() { this.list = []; this.multi = []; this.result = null; }
+  reset() { this.list = []; this.result = null; }
   // 이미 아는 위치로 바로 맞춘 상태로 시작 (AR 지도 만들기 직후). 지도 전체로 정한 방향이라 2개 기준으로 친다
   seed(A) {
     const e = () => ({ p: A.p.slice(), yaw: A.yaw, tilt: 0, anchor: [0, 0], Aw: A.p.slice(), span: Infinity, w: 1 });
     this.list = Array.from({ length: this.minCount }, e);
-    this.multi = Array.from({ length: this.minCount }, e);
     this.result = { p: A.p.slice(), yaw: A.yaw, n: this.minCount, multi: true };
   }
   // est: levelEstimate 결과, w: 신뢰도 (보인 마커 수 등)
@@ -144,26 +145,23 @@ export class AlignmentFuser {
     if (!e.Aw) { e.anchor = [0, 0]; e.Aw = e.p.slice(); e.span = e.span || 0; }
     this.list.push(e);
     if (this.list.length > this.keep) this.list.shift();
-    if (e.span >= this.minSpan) {
-      this.multi.push(e);
-      if (this.multi.length > this.keepMulti) this.multi.shift();
-    }
     this.result = this.fuse();
     return true;
   }
   get count() { return this.list.length; }
-  get multiCount() { return this.multi.length; }
+  get multiCount() { return this.list.filter((e) => e.span >= this.minSpan).length; }
   get ready() { return this.result !== null && this.list.length >= this.minCount; }
   fuse() {
     const L = this.list;
     if (!L.length) return null;
     const med = (a) => { const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
-    if (!this.multi.length) return this.fuseSingle();
-    // 방향: 2개 기준 프레임만. 마지막 값 기준으로 펼친 뒤 중앙값, 2° 넘게 벗어난 것 빼고 가중 평균
-    const Y = this.multi.length ? this.multi : L;
+    const Y = L.filter((e) => e.span >= this.minSpan);
+    if (!Y.length) return this.fuseSingle();
+    // 방향: 2개 기준 프레임만. 마지막 값 기준으로 펼친 뒤 '최근 5개의 중앙값'에서 2° 넘게 벗어난 것 빼고 가중 평균
+    // (창 전체 중앙값을 기준으로 하면 ARCore 방향이 한 번 툭 돌았을 때 창의 절반이 바뀔 때까지 예전 방향을 붙잡음)
     const y0 = Y[Y.length - 1].yaw;
     const yaws = Y.map((e) => y0 + Math.atan2(Math.sin(e.yaw - y0), Math.cos(e.yaw - y0)));
-    const my = med(yaws);
+    const my = med(yaws.slice(-5));
     let sw = 0, sy = 0;
     Y.forEach((e, i) => {
       if (Math.abs(yaws[i] - my) > 2 * Math.PI / 180) return;
@@ -171,15 +169,19 @@ export class AlignmentFuser {
       sw += w; sy += yaws[i] * w;
     });
     const yaw = sw ? sy / sw : my;
-    // 위치: 프레임마다 '보인 마커들의 중심(anchor)이 세계의 Aw에 오도록' 정한 방향으로 원점을 다시 계산
+    // 위치: 프레임마다 '보인 마커들의 중심(anchor)이 세계의 Aw에 오도록' 정한 방향으로 원점을 다시 계산.
+    // 최근 posKeep개만, 최근 것일수록 크게. 튀는 값을 거르는 기준은 '최근 몇 개의 중앙값'으로 —
+    // 창 전체의 중앙값을 기준으로 하면 ARCore 위치가 한 번 툭 옮겨졌을 때(재인식 등) 창의 절반이 바뀔 때까지(수 초) 예전 위치를 붙잡는다
     const R = levelRotation(yaw);
-    const ps = L.map((e) => { const la = mv(R, [e.anchor[0], e.anchor[1], 0]); return [e.Aw[0] - la[0] * CM, e.Aw[1] - la[1] * CM, e.Aw[2] - la[2] * CM]; });
-    const mp = [0, 1, 2].map((k) => med(ps.map((p) => p[k])));
+    const P = L.slice(-this.posKeep);
+    const ps = P.map((e) => { const la = mv(R, [e.anchor[0], e.anchor[1], 0]); return [e.Aw[0] - la[0] * CM, e.Aw[1] - la[1] * CM, e.Aw[2] - la[2] * CM]; });
+    const recent = ps.slice(-7);
+    const mp = [0, 1, 2].map((k) => med(recent.map((p) => p[k])));
     let pw = 0; const sp = [0, 0, 0];
-    L.forEach((e, i) => {
+    P.forEach((e, i) => {
       const p = ps[i];
-      if (Math.hypot(p[0] - mp[0], p[1] - mp[1], p[2] - mp[2]) > 0.02) return; // 중앙값에서 2cm 넘게 벗어난 것 제외
-      const w = e.w * (0.5 + 0.5 * (i / L.length));
+      if (Math.hypot(p[0] - mp[0], p[1] - mp[1], p[2] - mp[2]) > 0.02) return; // 최근 중앙값에서 2cm 넘게 벗어난 것 제외
+      const w = e.w * Math.exp(-(P.length - 1 - i) / this.posTau);
       pw += w; for (let k = 0; k < 3; k++) sp[k] += p[k] * w;
     });
     return { p: pw ? sp.map((v) => v / pw) : mp, yaw, n: L.length, multi: true };
@@ -220,4 +222,68 @@ export function rayToRoad(A, o, d, h = 0) {
   const k = (h - O[2]) / D[2];
   if (k <= 0) return null;
   return [O[0] + D[0] * k, O[1] + D[1] * k];
+}
+
+// 마커가 안 보이는 동안 찍은 점 바로잡기.
+// 마커가 안 보이면 맞춘 위치(A)는 마지막으로 본 순간 그대로이고, 그동안 ARCore는 걸은 만큼 조금씩 밀린다.
+// 그때 찍은 점은 화면에서는 맞아 보여도 도로 좌표가 밀린 만큼 틀리고, 다시 마커를 보면 위치가 바로잡히면서
+// 찍어 둔 점들만 어긋나 보인다(경로가 미끄러지듯 틀어짐). 그래서 점을 ARCore 세계 위치로 기억해 두었다가,
+// 다시 마커를 보면 '앞서 본 때의 A'와 '다시 본 때의 A' 사이를 걸은 거리 비율로 섞은 A로 도로 좌표를 다시 구한다.
+// (ARCore 밀림은 대체로 걸은 거리에 비례해 쌓이므로)
+export function blendAlign(A, B, f) {
+  const dy = Math.atan2(Math.sin(B.yaw - A.yaw), Math.cos(B.yaw - A.yaw));
+  return { p: A.p.map((v, k) => v + (B.p[k] - v) * f), yaw: A.yaw + dy * f };
+}
+export class DriftCorrector {
+  // settle: 다시 본 뒤 이만큼 더 볼 때까지 고쳐 나감 (맞춘 위치가 새 값으로 자리 잡는 동안)
+  constructor({ settle = 10, idlePerSec = 0.03 } = {}) {
+    this.settle = settle; this.idlePerSec = idlePerSec;
+    this.reset();
+  }
+  reset() { this.s = 0; this.last = null; this.sight = null; this.nSight = 0; this.open = []; }
+  // 매 프레임: 휴대폰 위치(m)와 시각(초). 걸은 거리 + 가만히 있어도 조금씩(시간 비례)
+  move(pos, tSec) {
+    if (this.last) {
+      const d = Math.hypot(pos[0] - this.last.pos[0], pos[1] - this.last.pos[1], pos[2] - this.last.pos[2]);
+      const dt = Math.max(0, tSec - this.last.t);
+      if (d < 0.5) this.s += d + dt * this.idlePerSec; // 한 프레임에 50cm 넘게 옮겨지면 ARCore가 다시 잡은 것 — 걸은 거리로 치지 않음
+    }
+    this.last = { pos: pos.slice(), t: tSec };
+  }
+  // 마지막으로 마커를 본 뒤 움직인 거리(m). 아직 못 봤으면 Infinity
+  sinceSight() { return this.sight ? this.s - this.sight.s : Infinity; }
+  // 점(pt: [x, y] 배열, 그대로 고쳐 씀)을 지금 맞춘 위치 A로 찍었음. h: 도로 면 높이(cm)
+  track(pt, A, h = 0) {
+    const W = roadToWorld(A, [pt[0], pt[1], h]);
+    const item = { pt, W, h, At: { p: A.p.slice(), yaw: A.yaw }, s: this.s, A0: this.sight ? this.sight.A : { p: A.p.slice(), yaw: A.yaw }, s0: this.sight ? this.sight.s : this.s, n: this.nSight, s1: null };
+    this.open.push(item);
+    return item;
+  }
+  // 점을 다른 자리로 옮김(중앙선에 붙임 등): 같은 때의 A로 세계 위치도 옮긴다
+  // (x, y)는 찍은 순간의 맞춘 위치 기준 도로 좌표 (도로 영상도 그 위치로 모은 것)
+  moved(pt, x, y) {
+    const it = this.open.find((q) => q.pt === pt);
+    pt[0] = x; pt[1] = y;
+    if (!it) return;
+    it.W = roadToWorld(it.At, [x, y, it.h]);
+    if (it.cur) { const q = worldToRoad(it.cur, it.W); pt[0] = +q[0].toFixed(2); pt[1] = +q[1].toFixed(2); }
+  }
+  // 마커를 보고 맞춘 위치가 새로 정해짐(A). 고친 점이 있으면 true
+  sighted(A) {
+    this.nSight++;
+    this.sight = { A: { p: A.p.slice(), yaw: A.yaw }, s: this.s };
+    let changed = false;
+    this.open = this.open.filter((it) => {
+      if (it.s1 === null) it.s1 = this.s;
+      const span = it.s1 - it.s0;
+      const f = span > 1e-6 ? Math.min(1, Math.max(0, (it.s - it.s0) / span)) : 0;
+      const B = blendAlign(it.A0, A, f);
+      it.cur = B;
+      const q = worldToRoad(B, it.W);
+      if (Math.hypot(q[0] - it.pt[0], q[1] - it.pt[1]) > 0.01) changed = true;
+      it.pt[0] = +q[0].toFixed(2); it.pt[1] = +q[1].toFixed(2);
+      return this.nSight - it.n < this.settle;
+    });
+    return changed;
+  }
 }

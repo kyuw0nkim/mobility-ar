@@ -15,7 +15,7 @@ async function run(flip) {
   const errs = []; page.on('pageerror', (e) => errs.push(e.message + ' @ ' + (e.stack || '').split('\n').slice(1, 4).join(' | '))); page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   await page.addInitScript(`window.__mockFlip = ${flip};\n${mock}`);
   await page.goto('http://localhost:8765/index.html?lite=0');
-  await page.evaluate(() => { localStorage.clear(); localStorage.setItem('raim-ar-aim', '0'); }); // 손가락 탭 흉내 (조준점 끔)
+  await page.evaluate(() => { localStorage.clear(); });
   await page.reload();
   await page.waitForFunction(() => !document.getElementById('btnStart').disabled, null, { timeout: 5000 });
   await page.click('#btnStart');
@@ -36,28 +36,18 @@ async function run(flip) {
   const errsCm = pts.map((X) => { const a = roadToWorld(A, [...X, 0]), b = roadToWorld(TRUE, [...X, 0]); return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / CM; });
   const yawErr = Math.abs(Math.atan2(Math.sin(A.yaw - TRUE.yaw), Math.cos(A.yaw - TRUE.yaw))) * 180 / Math.PI;
   console.log(`위치 오차(시트 네 모서리·가운데): ${errsCm.map((e) => e.toFixed(2)).join(', ')} cm · 방향 오차 ${yawErr.toFixed(2)}°`);
-  // 경로 기록: 카메라 위치에서 도로 점으로 쏜 광선을 탭으로 보냄
+  // 경로 기록: 카메라 위치에서 도로 점으로 쏜 광선(조준점 시선)으로 탭
   await page.click('#btnRecord');
   const targets = [[8, 7], [21, 7], [21, 14], [8, 14], [14, 7.5]];
   for (const [x, y] of targets) {
     await page.evaluate(({ x, y, TRUE }) => {
-      const s = window.__mockSession;
-      const meta = window.__mockMeta;
       // 현재 프레임 카메라 위치 (뷰 행렬 평행이동)
       const v = window.__lastViewMatrix;
       const o = [v[12], v[13], v[14]];
       const c = Math.cos(TRUE.yaw), sn = Math.sin(TRUE.yaw);
       const w = [TRUE.p[0] + (c * x - sn * y) * 0.01, TRUE.p[1], TRUE.p[2] + (-sn * x - c * y) * 0.01];
       const d = [w[0] - o[0], w[1] - o[1], w[2] - o[2]]; const L = Math.hypot(...d); const f = d.map((q) => q / L);
-      const z = f.map((q) => -q); // 광선 방향 = -Z
-      let up = [0, 1, 0]; let xa = [up[1] * z[2] - up[2] * z[1], up[2] * z[0] - up[0] * z[2], up[0] * z[1] - up[1] * z[0]];
-      const xl = Math.hypot(...xa); xa = xa.map((q) => q / xl);
-      const ya = [z[1] * xa[2] - z[2] * xa[1], z[2] * xa[0] - z[0] * xa[2], z[0] * xa[1] - z[1] * xa[0]];
-      const m = new Float32Array([...xa, 0, ...ya, 0, ...z, 0, ...o, 1]);
-      const ev = new Event('select');
-      ev.inputSource = { targetRaySpace: { matrix: m } };
-      ev.frame = { getPose: (space) => ({ transform: { matrix: space.matrix } }) };
-      s.dispatchEvent(ev);
+      window.__raimAR.tapRay(o, f); // 조준점(화면 가운데)이 그 점을 가리킬 때 탭
     }, { x, y, TRUE });
     await page.waitForTimeout(80);
   }

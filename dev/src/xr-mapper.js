@@ -230,7 +230,9 @@ export class LevelPairMapper {
     const mids = ids.filter((id) => id !== this.refId).sort((a, b) => a - b);
     const mi = new Map(mids.map((id, i) => [id, i]));
     const est = new Map(ids.map((id) => [id, { ...this.est.get(id) }]));
-    const N = 3 * mids.length + 1, H = N - 1; // 마지막 변수 = h
+    // 마지막 세 변수 = 도로 면: 높이 h(기준 마커 자리, 세계 m)와 기울기 gx·gy(지도 1m당 m). 테이블이 0.3°만 기울어도
+    // 한 높이로 풀면 프레임 크기가 자리마다 어긋나 지도가 평균 2cm 틀어져서 기울기도 같이 푼다
+    const N = 3 * mids.length + 3, H = N - 3;
     const frames = [];
     const hs = [];
     for (const fr of this.frames) {
@@ -245,7 +247,8 @@ export class LevelPairMapper {
       frames.push({ obs, camY: fr.camY, fpx: fr.f || 500, f: [Math.atan2(f[1], f[0]), f[2] / sc, f[3] / sc] }); // 회전, 이동(cm)은 아래에서 h로 다시 맞춤
     }
     if (!frames.length) return { markers: [...est.entries()].map(([id, e]) => this._out(id, e)), errorCm: null, unconnected: [], h: null };
-    let h = medianOf(hs);
+    let h = medianOf(hs), gx = 0, gy = 0;
+    const hAt = (C) => h + gx * C[0] / 100 + gy * C[1] / 100;
     // h를 정한 뒤 프레임 회전·이동을 실제 크기 기준으로 다시 맞춤
     const refit = (fr) => {
       const L = [], M = [];
@@ -258,16 +261,17 @@ export class LevelPairMapper {
     const DELTA = 3; // 잡음의 3배 넘게 어긋난 모서리는 덜 믿음 (Huber)
     // 잔차(cm): 지도 모서리로 예상한 바닥 그림 (R·C + t) / d 와 본 모서리의 차이에 d0(이번 반복 시작 때의 d)를 곱한 것.
     // (R·C + t - 본 모서리 × d 로 쓰면 h가 잡음 섞인 관측에 곱해져 h가 2mm쯤 치우치고 지도 크기가 0.5% 작아짐)
-    let hRef = h;
+    let ref = [h, gx, gy];
+    const hRefAt = (C) => ref[0] + ref[1] * C[0] / 100 + ref[2] * C[1] / 100;
     const resid = (fr, o, k, cs) => {
-      const [th, tx, ty] = fr.f, c = Math.cos(th), s = Math.sin(th), d = fr.camY - h, d0 = fr.camY - hRef;
+      const [th, tx, ty] = fr.f, c = Math.cos(th), s = Math.sin(th), d = fr.camY - hAt(cs[k]), d0 = fr.camY - hRefAt(cs[k]);
       return [(c * cs[k][0] - s * cs[k][1] + tx) * d0 / d - o.l[k][0] * d0, (s * cs[k][0] + c * cs[k][1] + ty) * d0 / d - o.l[k][1] * d0];
     };
     // 모서리마다 잡음 크기를 방향별로: 옆(카메라에서 본 방향의 수직)은 화면 잡음만, 앞뒤(카메라 쪽 방향)는
     // 비스듬히 보는 만큼 늘어난 화면 잡음 + 마커 들뜸(모서리 높이 ±1mm가 바닥에서는 앞뒤로 밀림). → 표준화한 2칸 잔차로 다룸
     const PIX = 0.8, LIFT = 0.1; // 모서리 검출 잡음(px), 마커 들뜸으로 인한 모서리 높이 차(cm)
-    const whiten = (fr, l) => {
-      const d = (fr.camY - hRef) * 100, rx = l[0] * d / 100, ry = l[1] * d / 100; // 카메라 발밑에서 모서리까지 (cm)
+    const whiten = (fr, l, C) => {
+      const d = (fr.camY - hRefAt(C)) * 100, rx = l[0] * d / 100, ry = l[1] * d / 100; // 카메라 발밑에서 모서리까지 (cm)
       const hor = Math.hypot(rx, ry) || 1e-6, range = Math.hypot(hor, d);
       const sl = PIX / fr.fpx * range, sr = Math.hypot(sl * range / d, LIFT * hor / d);
       const ux = rx / hor, uy = ry / hor;
@@ -277,13 +281,13 @@ export class LevelPairMapper {
       let c = 0;
       for (const fr of frames) for (const o of fr.obs) {
         const cs = this._corners(est.get(o.id));
-        for (let k = 0; k < 4; k++) { const n = Math.hypot(...whiten(fr, o.l[k])(resid(fr, o, k, cs))); c += n <= DELTA ? n * n : 2 * DELTA * n - DELTA * DELTA; }
+        for (let k = 0; k < 4; k++) { const n = Math.hypot(...whiten(fr, o.l[k], cs[k])(resid(fr, o, k, cs))); c += n <= DELTA ? n * n : 2 * DELTA * n - DELTA * DELTA; }
       }
       return c;
     };
     let c0 = cost();
     for (let it = 0; it < iters; it++) {
-      hRef = h; c0 = cost();
+      ref = [h, gx, gy]; c0 = cost();
       const U = Array.from({ length: N }, () => new Array(N).fill(0)), bm = new Array(N).fill(0);
       const per = [];
       for (const fr of frames) {
@@ -295,7 +299,7 @@ export class LevelPairMapper {
           const j = mi.has(o.id) ? 3 * mi.get(o.id) : -1;
           const ca = Math.cos(e.a), sa = Math.sin(e.a);
           for (let k = 0; k < 4; k++) {
-            const wh = whiten(fr, o.l[k]);
+            const wh = whiten(fr, o.l[k], cs[k]);
             const r = wh(resid(fr, o, k, cs));
             const n = Math.hypot(r[0], r[1]), w = n <= DELTA ? 1 : DELTA / n;
             const [mx, my] = cs[k];
@@ -308,8 +312,9 @@ export class LevelPairMapper {
             if (j >= 0) {
               cols.push([j, wh([ct, st])], [j + 1, wh([-st, ct])], [j + 2, wh([ct * dA[0] - st * dA[1], st * dA[0] + ct * dA[1]])]);
             }
-            const d = fr.camY - h; // 이번 반복에서 d0 = d
-            cols.push([H, wh([(ct * mx - st * my + fr.f[1]) / d, (st * mx + ct * my + fr.f[2]) / d])]);
+            const d = fr.camY - hAt(cs[k]); // 이번 반복에서 d0 = d
+            const jh = wh([(ct * mx - st * my + fr.f[1]) / d, (st * mx + ct * my + fr.f[2]) / d]);
+            cols.push([H, jh], [H + 1, [jh[0] * mx / 100, jh[1] * mx / 100]], [H + 2, [jh[0] * my / 100, jh[1] * my / 100]]);
             for (let p = 0; p < 3; p++) { for (let q = 0; q < 3; q++) V[p][q] += w * (Jf[0][p] * Jf[0][q] + Jf[1][p] * Jf[1][q]); bf[p] -= w * (Jf[0][p] * r[0] + Jf[1][p] * r[1]); }
             for (const [ga, Ja] of cols) {
               for (const [gb, Jb] of cols) U[ga][gb] += w * (Ja[0] * Jb[0] + Ja[1] * Jb[1]);
@@ -336,9 +341,9 @@ export class LevelPairMapper {
       for (let i = 0; i < N; i++) S[i][i] = S[i][i] * 1.0001 + 1e-12;
       const dm = solveLinear(S, g);
       if (!dm) break;
-      const old = new Map([...est].map(([id, e]) => [id, { ...e }])), oldF = frames.map((fr) => fr.f), oldH = h;
+      const old = new Map([...est].map(([id, e]) => [id, { ...e }])), oldF = frames.map((fr) => fr.f), oldH = [h, gx, gy];
       for (const id of mids) { const j = 3 * mi.get(id), e = est.get(id); e.x += dm[j]; e.y += dm[j + 1]; e.a = wrapA(e.a + dm[j + 2]); }
-      h += dm[H];
+      h += dm[H]; gx += dm[H + 1]; gy += dm[H + 2];
       per.forEach(({ bf, W }, fi) => {
         const Vi = Vinv[fi]; if (!Vi) return;
         const rhs = bf.slice();
@@ -346,7 +351,7 @@ export class LevelPairMapper {
         frames[fi].f = frames[fi].f.map((v, q) => v + Vi[q][0] * rhs[0] + Vi[q][1] * rhs[1] + Vi[q][2] * rhs[2]);
       });
       const c1 = cost();
-      if (!(c1 <= c0)) { for (const [id, e] of old) est.set(id, e); frames.forEach((fr, i) => { fr.f = oldF[i]; }); h = oldH; break; }
+      if (!(c1 <= c0)) { for (const [id, e] of old) est.set(id, e); frames.forEach((fr, i) => { fr.f = oldF[i]; }); [h, gx, gy] = oldH; break; }
       const done = c0 - c1 < 1e-8 * c0;
       c0 = c1;
       if (done) break;
@@ -355,7 +360,7 @@ export class LevelPairMapper {
     for (const fr of frames) for (const o of fr.obs) { const cs = this._corners(est.get(o.id)); for (let k = 0; k < 4; k++) errs.push(Math.hypot(...resid(fr, o, k, cs))); }
     const markers = [...est.entries()].sort((a, b) => a[0] - b[0]).map(([id, e]) => this._out(id, e));
     const unconnected = [...this.seen].filter((id) => !est.has(id) && this.seenCount.get(id) >= 5).sort((a, b) => a - b);
-    return { markers, errorCm: errs.length ? medianOf(errs) : null, unconnected, h };
+    return { markers, errorCm: errs.length ? medianOf(errs) : null, unconnected, h, tiltDeg: (Math.atan(Math.hypot(gx, gy)) * 180) / Math.PI };
   }
   _out(id, e) { return { id, x: +e.x.toFixed(2), y: +e.y.toFixed(2), size: this.size, rot: +((wrapA(e.a) * 180) / Math.PI).toFixed(2) }; }
 }
@@ -409,7 +414,7 @@ export class XRPairMapper {
   progress(id) { return (this.pair.samples.get(id) || []).length; }
   status() { return this.pair.status(); }
 
-  // 반환: {markers, align(도로 → 세계, 없으면 null), errorCm, arcoreOnly:[id], unconnected:[id], driftCm(ARCore로 본 위치와의 차이)}
+  // 반환: {markers, align(도로 → 세계, 없으면 null), errorCm, arcoreOnly:[id], unconnected:[id], driftCm(ARCore로 본 위치와의 차이), tiltDeg(찾은 테이블 기울기)}
   solve() {
     const r = this.pair.solve();
     const placed = new Map(r.markers.map((m) => [m.id, m]));
@@ -446,6 +451,6 @@ export class XRPairMapper {
     markers.sort((a, b) => a.id - b.id);
     const have = new Set(markers.map((m) => m.id));
     const unconnected = r.unconnected.filter((id) => !have.has(id));
-    return { markers, align, errorCm: r.errorCm, arcoreOnly, unconnected, driftCm };
+    return { markers, align, errorCm: r.errorCm, arcoreOnly, unconnected, driftCm, tiltDeg: r.tiltDeg ?? null };
   }
 }
