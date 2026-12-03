@@ -130,11 +130,13 @@ export class AlignmentFuser {
     this.keep = keep; this.minCount = minCount; this.minSpan = minSpan;
     this.list = [];
     this.result = null;
+    this.field = null; // AnchorField (앱에서 붙임)
+    this.lastItem = null;
   }
-  reset() { this.list = []; this.result = null; }
+  reset() { this.list = []; this.result = null; this.lastItem = null; }
   // 이미 아는 위치로 바로 맞춘 상태로 시작 (AR 지도 만들기 직후). 지도 전체로 정한 방향이라 2개 기준으로 친다
   seed(A) {
-    const e = () => ({ p: A.p.slice(), yaw: A.yaw, tilt: 0, anchor: [0, 0], Aw: A.p.slice(), span: Infinity, w: 1 });
+    const e = () => this.pinEntry({ p: A.p.slice(), yaw: A.yaw, tilt: 0, anchor: [0, 0], Aw: A.p.slice(), span: Infinity, w: 1 });
     this.list = Array.from({ length: this.minCount }, e);
     this.result = { p: A.p.slice(), yaw: A.yaw, n: this.minCount, multi: true };
   }
@@ -143,6 +145,7 @@ export class AlignmentFuser {
     if (!est || est.tilt > 12) return false; // 바닥이 이만큼 기울어 보이면 잘못 잡힌 프레임 (디오라마는 수평)
     const e = { ...est, w };
     if (!e.Aw) { e.anchor = [0, 0]; e.Aw = e.p.slice(); e.span = e.span || 0; }
+    this.pinEntry(e);
     this.list.push(e);
     if (this.list.length > this.keep) this.list.shift();
     this.result = this.fuse();
@@ -151,12 +154,32 @@ export class AlignmentFuser {
   get count() { return this.list.length; }
   get multiCount() { return this.list.filter((e) => e.span >= this.minSpan).length; }
   get ready() { return this.result !== null && this.list.length >= this.minCount; }
+  // 앵커(AnchorField)가 있으면 관측을 가까운 앵커 기준으로 기억: ARCore가 공간을 고치면 예전 관측도 같이 옮겨진다
+  pinEntry(e) {
+    if (!this.field) return e;
+    const it = this.field.near(e.Aw);
+    if (!it) return e;
+    e.pin = this.field.pin(e.Aw, it);
+    e.yawRel = e.yaw - it.cur.yaw;
+    this.lastItem = it;
+    return e;
+  }
+  // 관측의 지금 값 {yaw, Aw, p} (앵커가 옮겨졌으면 옮긴 자리)
+  view(e) {
+    if (!e.pin || !e.pin.it) return e;
+    const yaw = e.yawRel + e.pin.it.cur.yaw;
+    const Aw = this.field.resolve(e.pin);
+    const la = mv(levelRotation(yaw), [e.anchor[0], e.anchor[1], 0]);
+    return { ...e, yaw, Aw, p: [Aw[0] - la[0] * CM, Aw[1] - la[1] * CM, Aw[2] - la[2] * CM] };
+  }
+  // 앵커가 움직였을 때 다시 계산
+  refresh() { if (this.list.length) this.result = this.fuse(); }
   fuse() {
-    const L = this.list;
+    const L = this.field ? this.list.map((e) => this.view(e)) : this.list;
     if (!L.length) return null;
     const med = (a) => { const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
     const Y = L.filter((e) => e.span >= this.minSpan);
-    if (!Y.length) return this.fuseSingle();
+    if (!Y.length) return this.fuseSingle(L);
     // 방향: 2개 기준 프레임만. 마지막 값 기준으로 펼친 뒤 '최근 5개의 중앙값'에서 2° 넘게 벗어난 것 빼고 가중 평균
     // (창 전체 중앙값을 기준으로 하면 ARCore 방향이 한 번 툭 돌았을 때 창의 절반이 바뀔 때까지 예전 방향을 붙잡음)
     const y0 = Y[Y.length - 1].yaw;
@@ -187,8 +210,7 @@ export class AlignmentFuser {
     return { p: pw ? sp.map((v) => v / pw) : mp, yaw, n: L.length, multi: true };
   }
   // 마커 1개씩만 보인 프레임뿐일 때 (예전 방식 그대로): 방향·위치 모두 중앙값에서 2cm·2° 넘게 벗어난 것 빼고 가중 평균
-  fuseSingle() {
-    const L = this.list;
+  fuseSingle(L = this.list) {
     const y0 = L[L.length - 1].yaw;
     const yaws = L.map((e) => y0 + Math.atan2(Math.sin(e.yaw - y0), Math.cos(e.yaw - y0)));
     const med = (a) => { const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
@@ -234,12 +256,22 @@ export function blendAlign(A, B, f) {
   const dy = Math.atan2(Math.sin(B.yaw - A.yaw), Math.cos(B.yaw - A.yaw));
   return { p: A.p.map((v, k) => v + (B.p[k] - v) * f), yaw: A.yaw + dy * f };
 }
+// 앵커가 없을 때: 세계 좌표 그대로 기억
+const RAW = {
+  near: () => null,
+  pin: (w) => ({ w: w.slice() }),
+  resolve: (h) => h.w,
+  pinAlign: (A) => ({ A: { p: A.p.slice(), yaw: A.yaw } }),
+  resolveAlign: (h) => h.A,
+};
 export class DriftCorrector {
   // settle: 다시 본 뒤 이만큼 더 볼 때까지 고쳐 나감 (맞춘 위치가 새 값으로 자리 잡는 동안)
   constructor({ settle = 10, idlePerSec = 0.03 } = {}) {
     this.settle = settle; this.idlePerSec = idlePerSec;
+    this.field = null; // AnchorField: 있으면 찍은 점·그때의 맞춘 위치를 가까운 앵커 기준으로 기억 (ARCore가 공간을 고치면 같이 옮겨짐)
     this.reset();
   }
+  get F() { return this.field || RAW; }
   reset() { this.s = 0; this.last = null; this.sight = null; this.nSight = 0; this.open = []; }
   // 매 프레임: 휴대폰 위치(m)와 시각(초). 걸은 거리 + 가만히 있어도 조금씩(시간 비례)
   move(pos, tSec) {
@@ -254,8 +286,10 @@ export class DriftCorrector {
   sinceSight() { return this.sight ? this.s - this.sight.s : Infinity; }
   // 점(pt: [x, y] 배열, 그대로 고쳐 씀)을 지금 맞춘 위치 A로 찍었음. h: 도로 면 높이(cm)
   track(pt, A, h = 0) {
+    const F = this.F;
     const W = roadToWorld(A, [pt[0], pt[1], h]);
-    const item = { pt, W, h, At: { p: A.p.slice(), yaw: A.yaw }, s: this.s, A0: this.sight ? this.sight.A : { p: A.p.slice(), yaw: A.yaw }, s0: this.sight ? this.sight.s : this.s, n: this.nSight, s1: null };
+    const at = F.near(W);
+    const item = { pt, W: F.pin(W, at), at, h, At: F.pinAlign(A, at), s: this.s, A0: this.sight ? this.sight.A : F.pinAlign(A, at), s0: this.sight ? this.sight.s : this.s, n: this.nSight, s1: null, cur: null };
     this.open.push(item);
     return item;
   }
@@ -265,21 +299,23 @@ export class DriftCorrector {
     const it = this.open.find((q) => q.pt === pt);
     pt[0] = x; pt[1] = y;
     if (!it) return;
-    it.W = roadToWorld(it.At, [x, y, it.h]);
-    if (it.cur) { const q = worldToRoad(it.cur, it.W); pt[0] = +q[0].toFixed(2); pt[1] = +q[1].toFixed(2); }
+    const F = this.F;
+    it.W = F.pin(roadToWorld(F.resolveAlign(it.At), [x, y, it.h]), it.at);
+    if (it.cur) { const q = worldToRoad(F.resolveAlign(it.cur), F.resolve(it.W)); pt[0] = +q[0].toFixed(2); pt[1] = +q[1].toFixed(2); }
   }
-  // 마커를 보고 맞춘 위치가 새로 정해짐(A). 고친 점이 있으면 true
-  sighted(A) {
+  // 마커를 보고 맞춘 위치가 새로 정해짐(A). 고친 점이 있으면 true. at: 그 마커 근처 앵커 (없으면 그대로 기억)
+  sighted(A, at = null) {
+    const F = this.F;
     this.nSight++;
-    this.sight = { A: { p: A.p.slice(), yaw: A.yaw }, s: this.s };
+    this.sight = { A: F.pinAlign(A, at), s: this.s };
     let changed = false;
     this.open = this.open.filter((it) => {
       if (it.s1 === null) it.s1 = this.s;
       const span = it.s1 - it.s0;
       const f = span > 1e-6 ? Math.min(1, Math.max(0, (it.s - it.s0) / span)) : 0;
-      const B = blendAlign(it.A0, A, f);
-      it.cur = B;
-      const q = worldToRoad(B, it.W);
+      const B = blendAlign(F.resolveAlign(it.A0), A, f);
+      it.cur = F.pinAlign(B, it.at);
+      const q = worldToRoad(B, F.resolve(it.W));
       if (Math.hypot(q[0] - it.pt[0], q[1] - it.pt[1]) > 0.01) changed = true;
       it.pt[0] = +q[0].toFixed(2); it.pt[1] = +q[1].toFixed(2);
       return this.nSight - it.n < this.settle;

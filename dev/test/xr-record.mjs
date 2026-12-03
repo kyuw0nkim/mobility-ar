@@ -5,6 +5,7 @@ import { project, markerCorners, transformPoint, rodrigues, mul3 } from '../src/
 import { RoadPoseTracker } from '../src/tracking.js';
 import { roadToWorld, roadToCv, levelEstimate, AlignmentFuser, rayToRoad, DriftCorrector, CM } from '../src/xr-align.js';
 import { gauss, reseed } from './pose-sim.mjs';
+import { SimAnchors } from './xr-walk.mjs';
 const PW = 693, PH = 433, K = [540, 0, PW / 2, 0, 540, PH / 2, 0, 0, 1];
 const TRUE = { p: [0.4, -0.8, -1.0], yaw: 0.7 };
 const TW = 480, TH = 190;
@@ -40,7 +41,7 @@ function rim(s) {
   if (d < TW) return [[TW - d, TH], [0, 1]]; d -= TW;
   return [[0, TH - d], [-1, 0]];
 }
-export function run({ dr = 0.01, dyawLap = 1, tilt = 0, dz = 0, jumpCm = 0, jumpDeg = 0, lookEvery = 40, lookLen = 10, seed = 5, fuserOpts = {}, detEvery = 2, inset = 30, close = false } = {}) {
+export function run({ dr = 0.01, dyawLap = 1, tilt = 0, dz = 0, jumpCm = 0, jumpDeg = 0, lookEvery = 40, lookLen = 10, seed = 5, fuserOpts = {}, detEvery = 2, inset = 30, close = false, kappa = null } = {}) {
   reseed(seed); TILT = tilt;
   const truth = layout();
   for (const q of truth) q.dz = gauss() * dz;
@@ -49,6 +50,8 @@ export function run({ dr = 0.01, dyawLap = 1, tilt = 0, dz = 0, jumpCm = 0, jump
   let dp = [0, 0, 0], dyaw = 0, dDir = 1;
   const errs = [], taps = [];
   const corr = new DriftCorrector();
+  const field = kappa === null ? null : new SimAnchors(kappa);
+  fuser.field = field; corr.field = field;
   const steps = 900;
   for (let i = 0; i < steps; i++) {
     const s = i / steps, step = 2 * (TW + TH) / steps * CM;
@@ -68,6 +71,7 @@ export function run({ dr = 0.01, dyawLap = 1, tilt = 0, dz = 0, jumpCm = 0, jump
     const Rm = mul3(mul3(rodrigues([gauss() * 0.0035, gauss() * 0.0035, gauss() * 0.0035]), [c, 0, sn, 0, 1, 0, -sn, 0, c]), wcTrue.R);
     const wcMeas = { R: Rm, t: rot(wcTrue.t).map((v, k) => v + dp[k] + gauss() * 0.002) };
     corr.move(wcMeas.t, i * 0.1);
+    if (field) { field.D = { dp, dyaw }; field.update(); if (fuser.list.length) fuser.refresh(); }
     const obs = observe(truth, wcTrue);
     if (i % detEvery === 0 && obs.length) {
       const r = tracker.update(obs, map, K, i * 100 * detEvery);
@@ -76,7 +80,7 @@ export function run({ dr = 0.01, dyawLap = 1, tilt = 0, dz = 0, jumpCm = 0, jump
         let span = 0;
         for (const a of vis) for (const b of vis) span = Math.max(span, Math.hypot(a.x - b.x, a.y - b.y));
         const anchor = [vis.reduce((a, m) => a + m.x, 0) / vis.length, vis.reduce((a, m) => a + m.y, 0) / vis.length, 0];
-        if (fuser.add(levelEstimate(r.pose, wcMeas, anchor, span), r.count) && fuser.ready) corr.sighted(fuser.result);
+        if (fuser.add(levelEstimate(r.pose, wcMeas, anchor, span), r.count) && fuser.ready) corr.sighted(fuser.result, fuser.lastItem);
       }
     }
     if (!fuser.ready || lookMarker) continue;
@@ -108,6 +112,10 @@ if ((process.argv[1] || '').endsWith('xr-record.mjs')) {
     ['안쪽 60cm 조준', { inset: 60 }, 1.6],
     ['가까이(마커 1개씩, 오래 안 보임)', { close: true, inset: 25 }, 1.3],
     ['가까이 + 밀림 1%·방향 2°', { close: true, inset: 25, dyawLap: 2 }, 2.0],
+    ['가까이 + 밀림 1%·방향 2° + 앵커(안 고침)', { close: true, inset: 25, dyawLap: 2, kappa: 0 }, 2.0],
+    ['가까이 + 밀림 1%·방향 2° + 앵커(절반 고침)', { close: true, inset: 25, dyawLap: 2, kappa: 0.5 }, 1.6],
+    ['가까이 + 밀림 1%·방향 2° + 앵커(다 고침)', { close: true, inset: 25, dyawLap: 2, kappa: 1 }, 1.3],
+    ['밀림 2%·방향 3°/바퀴 + 앵커(다 고침)', { dr: 0.02, dyawLap: 3, kappa: 1 }, 1.1],
   ]) {
     const r = run(o);
     console.log(`  ${name}: ${f(r)} → ${f(r.fin)}`);
@@ -119,7 +127,7 @@ if ((process.argv[1] || '').endsWith('xr-record.mjs')) {
       console.log(`    튄 뒤 20걸음~: 최대 ${mx.toFixed(2)}cm`);
       if (mx > 3) fail = true;
     }
-    if (o.close && !(r.fin.mean < r.mean * 0.8)) fail = true;
+    if (o.close && !o.kappa && !(r.fin.mean < r.mean * 0.8)) fail = true;
   }
   if (fail) { console.log('실패'); process.exit(1); }
   console.log('통과');

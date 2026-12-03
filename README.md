@@ -328,7 +328,9 @@ node test/xr-mock/make-frames.mjs && cp -r test/xr-mock dist/ && node test/e2e-a
 node test/xr-mock/make-frames.mjs bar && cp -r test/xr-mock dist/ && node test/e2e-ar-barricade.mjs   # 바리케이드(2단계, 마커)
 node test/xr-mapper-sim.mjs    # 마커 하나씩 지도 시뮬레이션 (8cm 마커 18개, ARCore 밀림 0~2%)
 node test/xr-pair.mjs          # 마커 2개 같이: 지도 만들기(하나씩 ↔ 2개 같이, ARCore 밀림 0~3%), 위치 맞추기(1개 ↔ 2개 보이게)
-node test/xr-record.mjs        # 경로 기록 탭: ARCore 밀림·튐, 테이블 기울기, 마커가 오래 안 보일 때 저장되는 점의 오차
+node test/xr-record.mjs        # 경로 기록 탭: ARCore 밀림·튐, 테이블 기울기, 마커가 오래 안 보일 때 저장되는 점의 오차 (앵커 포함)
+node test/xr-walk.mjs          # 서서 걸으며 볼 때 차가 제자리에 붙어 보이는지 (3D·위아래 오차, 앵커 있을 때·없을 때)
+node test/e2e-ar-anchors.mjs   # 가짜 ARCore 앵커: 앵커가 옮겨지면 차도 같이, 마커를 보면 마커 쪽으로, 앵커 미지원 기기
 node test/e2e-ar-map.mjs       # 가짜 ARCore로 AR 지도 만들기(2개 같이) → 위치 다시 맞춤 → 실제 배치와 비교
 EDGE=1 node test/e2e-ar-barricade.mjs   # 도로 마커를 한 변에만 붙였을 때 가운데 바리케이드
 node test/make-video.mjs && node test/e2e-lane.mjs   # 실제 빌드로 경로 기록 → 차선 맞추기 → 주행 (dist/를 8765 포트로 띄운 뒤)
@@ -379,6 +381,7 @@ node test/perf-ar.mjs          # AR 버전 화면 스레드 막힘·프레임 �
 | `src/app.js` | 마커 버전: 카메라, 3D 렌더링(Three.js), 인식–판단–제어 화면, 경로 기록, 설정 |
 | `src/ar-app.js` | AR 버전: WebXR 세션, 마커로 위치 맞춤, 주행, 경로 기록, 높이 자동 측정 |
 | `src/xr-align.js` | AR 버전 좌표 계산: ARCore 세계 ↔ 도로, 수평 디오라마 위치 추정·융합(방향은 마커 2개 이상 보인 장면으로), 마커 안 보일 때 찍은 점 바로잡기(DriftCorrector) |
+| `src/xr-anchors.js` | ARCore 앵커: 관측·찍은 점을 가까운 앵커 기준으로 기억해 ARCore가 공간을 고치면 같이 옮김 |
 | `src/xr-mapper.js` | AR 지도 만들기: 이웃 마커 2개를 같이 비춰 수평 바닥 위에서 한꺼번에 풀기(XRPairMapper), 마커 하나씩 ARCore 세계 위치로(이웃과 같이 안 보인 마커·ARCore 밀림 재기) |
 | `src/loop.js` | 흰 중앙선 찾기: 탭한 점을 근처 중앙선에 붙이기, 탭한 고리 전체를 법선 단면으로 중앙선에 맞추기 |
 | `test/diorama-scene.mjs` | 시험용 가상 전시 디오라마 (사진을 본뜬 고리 도로·화살표 도로·주차장·게이트·돔·레고 차·조명 반사) |
@@ -424,4 +427,12 @@ node test/perf-ar.mjs          # AR 버전 화면 스레드 막힘·프레임 �
   | ARCore 방향 3° 튐 (튄 뒤 최대) | 30.85cm | 2.45cm |
   | 가까이 찍어 마커가 오래 안 보임 | 3.54cm | 1.00cm |
   | 같은 경우 + 밀림 1%·방향 2° | 4.47cm | 1.54cm |
+- 걷다 보면 차가 허공에 뜨거나 밀려 보임 → **ARCore 앵커** 사용(`src/xr-anchors.js`): ARCore는 걷는 동안 자기 공간 인식을 계속 고치는데,
+  예전엔 맞춘 위치를 ARCore 좌표에 그냥 놓아서 그 고침을 못 받고 미끄러져 보였어요. 이제 마커를 본 자리 근처(40cm 간격)에 앵커를 두고,
+  마커 관측·찍은 경로 점을 가까운 앵커 기준으로 기억해 ARCore가 앵커를 옮기면 차·경로도 같이 옮겨요. 마커가 다시 보이면 마커가 우선이에요.
+  관리자 상단 글의 `앵커 n(고침 x cm)`이 ARCore가 앵커를 가장 크게 옮긴 거리예요. 이 값이 크면 그만큼 예전엔 차가 밀려 보였던 것.
+  앵커를 못 쓰는 기기는 `앵커 미지원`으로 나오고 예전과 똑같이 동작해요.
+  시뮬레이션(`test/xr-walk.mjs`, 서서 테이블 둘레를 걸으며 가까운 곳·건너편을 번갈아 봄, 밀림 3%, 마커가 70% 동안 안 보임):
+  화면 가운데 도로 점의 3D 오차 평균 3.46cm → ARCore가 밀림을 절반 고칠 때 2.13cm, 다 고칠 때 1.08cm
+  (실제 ARCore가 얼마나 고치는지는 기기 시험으로 확인해야 해요).
 - 실제 태블릿 카메라(초점 흐림, 조명, 손떨림)로는 아직 시험 전이에요.
