@@ -9,7 +9,10 @@ const cv = esc(readFileSync('node_modules/js-aruco2/src/cv.js', 'utf8'));
 const aruco = esc(readFileSync('node_modules/js-aruco2/src/aruco.js', 'utf8'));
 mkdirSync('dist', { recursive: true });
 
-const BUILD_DATE = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); // 한국 날짜
+const KST = new Date(Date.now() + 9 * 3600e3).toISOString(); // 한국 시각
+const BUILD_DATE = KST.slice(0, 10);
+// 화면 오른쪽 위에 보이는 버전: v연.월.일-시분 (한국 시각). 폰에 뜬 버전이 최신인지 이걸로 확인
+const VERSION = `v${KST.slice(2, 4)}.${KST.slice(5, 7)}.${KST.slice(8, 10)}-${KST.slice(11, 13)}${KST.slice(14, 16)}`;
 const bundle = async (entry) => {
   const res = await build({
     entryPoints: [entry],
@@ -19,7 +22,7 @@ const bundle = async (entry) => {
     target: ['chrome100'],
     write: false,
     legalComments: 'none',
-    define: { __BUILD_DATE__: JSON.stringify(BUILD_DATE) },
+    define: { __BUILD_DATE__: JSON.stringify(BUILD_DATE), __VERSION__: JSON.stringify(VERSION) },
   });
   return esc(res.outputFiles[0].text);
 };
@@ -45,8 +48,45 @@ for (const [entry, page, out, worker] of [['src/app.js', 'src/index.html', 'dist
   console.log(out, (html.length / 1024).toFixed(0) + ' KB');
 }
 
+// PWA: 앱 정보(manifest)와 서비스 워커
+const manifest = {
+  name: '도로 위의 상상', short_name: '도로 위의 상상', lang: 'ko',
+  start_url: './', scope: './', display: 'standalone', orientation: 'any',
+  background_color: '#00448B', theme_color: '#00448B',
+  icons: [
+    { src: 'assets/icon-192.png', sizes: '192x192', type: 'image/png' },
+    { src: 'assets/icon-512.png', sizes: '512x512', type: 'image/png' },
+    { src: 'assets/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+  ],
+};
+writeFileSync('dist/manifest.webmanifest', JSON.stringify(manifest, null, 2) + '\n');
+const precache = ['./', 'index.html', 'marker.html', 'manifest.webmanifest', ...ASSETS.map(([, n]) => `assets/${n}`).filter((n) => !n.endsWith('.txt'))];
+writeFileSync('dist/sw.js', `// 서비스 워커 (build.mjs가 만듦, 고치지 말 것). 버전 ${VERSION}
+// 늘 사이트에서 먼저 받고(머지하면 앱을 다시 열 때 바로 새 버전), 인터넷이 안 될 때만 저장해 둔 것을 쓴다.
+// 그래서 업데이트할 때 앱을 지웠다 다시 깔 필요가 없다.
+const CACHE = 'raim-${VERSION}';
+const PRECACHE = ${JSON.stringify(precache)};
+self.addEventListener('install', (e) => {
+  self.skipWaiting();
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(PRECACHE.map((u) => c.add(u).catch(() => {})))));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('raim-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  e.respondWith(fetch(req).then((res) => {
+    if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {}); }
+    return res;
+  }).catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || (req.mode === 'navigate' ? caches.match('index.html') : undefined))
+    .then((hit) => hit || Response.error())));
+});
+`);
+console.log('dist/manifest.webmanifest, dist/sw.js', VERSION);
+
 if (process.argv.includes('--publish')) {
-  for (const f of ['index.html', 'marker.html']) copyFileSync(`dist/${f}`, `../${f}`);
+  for (const f of ['index.html', 'marker.html', 'manifest.webmanifest', 'sw.js']) copyFileSync(`dist/${f}`, `../${f}`);
   mkdirSync('../assets', { recursive: true });
   for (const [, name] of ASSETS) copyFileSync(`dist/assets/${name}`, `../assets/${name}`);
   console.log('../index.html(AR), ../marker.html(마커), ../assets/ 갱신');

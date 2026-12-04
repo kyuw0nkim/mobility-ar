@@ -936,7 +936,6 @@ const gate = createAdminGate({
       if (recording.active) setRecording(false);
       if (mapping.active) setMapping(false);
     }
-    $('versionTag').textContent = `${on ? '관리자 모드' : '관람 모드'} | ${__BUILD_DATE__} 업데이트`;
     flashUntil = 0;
     drawDetections();
     describeMap();
@@ -947,7 +946,13 @@ $('btnGear').onclick = gear;
 $('btnGearAR').onclick = gear;
 $('btnLeaveAdmin').onclick = () => gate.exit();
 $('btnLeaveAdminAR').onclick = () => gate.exit();
-$('versionTag').textContent = `관람 모드 | ${__BUILD_DATE__} 업데이트`;
+$('versionTag').textContent = __VERSION__;
+$('versionTag').title = `${__BUILD_DATE__} 빌드`;
+// PWA: 홈 화면에 설치해 앱처럼. 서비스 워커는 늘 사이트에서 먼저 받고(그래서 머지하면 앱을 다시 열 때 바로 새 버전),
+// 인터넷이 안 될 때만 저장해 둔 버전을 쓴다 (sw.js, build.mjs가 만듦). 시험 브라우저(webdriver)·http에서는 안 씀
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !navigator.webdriver) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
 // ---------- AR 지도 만들기 ----------
 function setMapping(on) {
   recordAfterMap = false;
