@@ -26,6 +26,9 @@ import { MapCheck, markerGrade } from './map-check.js';
 import { XRCameraReader } from './xr-camera.js';
 import { XRPairMapper } from './xr-mapper.js';
 import { createAdminGate } from './admin.js';
+import { showAvailable, sendCar, carPageUrl, qrSvg } from './show-client.js';
+import { carSnapshot } from './car-snapshot.js';
+import { CAR_TEMPLATES } from './car-templates.js';
 import { DepthOcclusion, DEPTH_REQUEST, hideDepthFromThree } from './occlusion.js';
 import { DetectClient } from './detect-client.js';
 import { PerfMonitor } from './perf.js';
@@ -142,6 +145,63 @@ const SHOW_BARRICADE = false;
 for (const id of ['cardSense', 'cardJudge', 'btnClear']) $(id).hidden = !SHOW_BARRICADE;
 if (!SHOW_BARRICADE) { $('hud').style.gridTemplateColumns = '1fr'; $('hud').style.maxWidth = '360px'; } // 제어 카드만
 const clearance = () => clearanceOf(cfg);
+// ---------- 달리기 끝: 내 차 자랑하기 (모니터 퍼레이드로 보내기, show.html) ----------
+// 서버(api/show)가 준비 안 됐으면(저장소 연결 전·인터넷 없음) 이 화면을 건너뛴다. 5분마다 다시 확인
+let showOK = false, brag = null;
+const BRAG_IDLE_MS = 60000, BRAG_DONE_MS = 120000; // 아무것도 안 누르면 처음 화면으로 (보내기 전 1분, QR 보여 준 뒤 2분)
+function checkShow() { showAvailable().then((v) => { showOK = v; }); }
+checkShow();
+setInterval(() => { if (!session) checkShow(); }, 5 * 60000);
+function bragTimer(ms) { clearTimeout(brag && brag.timer); if (brag) brag.timer = setTimeout(closeBrag, ms); }
+function openBrag(snap) {
+  brag = { snap, sending: false, timer: 0, id: null };
+  const v = CAR_TEMPLATES[snap.vehicle];
+  $('bragTitle').textContent = `나만의 ${v ? v.name : '차'}, 멋지게 달렸어요!`;
+  try { $('bragShot').src = carSnapshot(snap.painted); } catch (e) { $('bragShot').removeAttribute('src'); }
+  const nm = snap.painted.nameCanvas;
+  $('bragName').hidden = !nm;
+  if (nm) $('bragName').src = nm.toDataURL('image/png');
+  $('bragAsk').hidden = false; $('bragDone').hidden = true;
+  $('bragMsg').textContent = '';
+  $('btnBrag').disabled = false; $('btnBrag').textContent = '내 차 자랑하기';
+  $('brag').hidden = false;
+  bragTimer(BRAG_IDLE_MS);
+}
+function closeBrag() {
+  if (!brag) return;
+  clearTimeout(brag.timer);
+  brag = null;
+  $('brag').hidden = true;
+  $('bragShot').removeAttribute('src');
+  $('bragQr').innerHTML = '';
+  if (!session) $('start').hidden = false;
+}
+$('btnBrag').onclick = async () => {
+  if (!brag || brag.sending) return;
+  const b = brag;
+  b.sending = true;
+  $('btnBrag').disabled = true; $('btnBrag').textContent = '보내는 중…';
+  $('bragMsg').textContent = '';
+  bragTimer(BRAG_IDLE_MS);
+  try {
+    const r = await sendCar(b.snap);
+    if (brag !== b) return;
+    b.id = r.id;
+    $('bragQr').innerHTML = qrSvg(carPageUrl(r.id));
+    $('bragKeep').textContent = `${r.keepDays || 7}일 동안 볼 수 있어요`;
+    $('bragAsk').hidden = true; $('bragDone').hidden = false;
+    bragTimer(BRAG_DONE_MS);
+  } catch (e) {
+    if (brag !== b) return;
+    b.sending = false;
+    $('btnBrag').disabled = false; $('btnBrag').textContent = '다시 보내기';
+    $('bragMsg').textContent = e && e.status === 429 ? '잠깐 뒤에 다시 눌러 주세요.' : '지금은 보내지 못했어요. 다시 눌러 보고, 안 되면 직원에게 알려 주세요.';
+  }
+};
+$('btnBragHome').onclick = closeBrag;
+$('btnBragDone').onclick = closeBrag;
+$('brag').addEventListener('pointerdown', () => { if (brag) bragTimer(brag.id ? BRAG_DONE_MS : BRAG_IDLE_MS); });
+
 const markerVis = new Map();
 // 나만의 차: 관람객이 스캔한 도안(없으면 기본 그림)을 입힌 차. 태블릿이 차에 가까이 가면 지붕이 사라지고 실내가 보임
 let carFlow = null; // 스캔·미리보기 화면 (아래에서 만듦)
@@ -499,7 +559,10 @@ function onEnd() {
   runLog.end();
   setRecording(false);
   $('ui').hidden = true;
-  $('start').hidden = false;
+  // 스캔한 차로 달렸으면 '내 차 자랑하기' 화면 (서버가 준비됐을 때만), 아니면 바로 처음 화면
+  const snap = carFlow && carFlow.snapshot();
+  if (snap && showOK) openBrag(snap);
+  else $('start').hidden = false;
   // 다음 관람객은 새 도안으로 (기본 차로 돌려 둠)
   if (carFlow) { carFlow.reset(); replaceCar(); }
   // 방금 끝난 AR을 ARCore가 정리할 시간 (바로 누르면 요청이 멈추거나 거절됨)
@@ -1248,6 +1311,8 @@ window.__raimAR = {
   detections: () => detCount,
   injectFrameError: () => { injectError = true; }, // 시험: 다음 프레임에서 오류
   carFlow: () => carFlow,
+  brag: () => brag && { id: brag.id, sending: brag.sending },
+  setShowOK: (v) => { showOK = v; },
   buildings: () => ({ count: buildingLayer.count, cfg: cfg.buildings, draft: draftBuilding(), active: build.active, visVisible: buildingLayer.vis.visible,
     boxes: buildingLayer.occ.children.map((m) => { m.geometry.computeBoundingBox(); const b = m.geometry.boundingBox; return [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z].map((v) => +v.toFixed(2)); }) }),
   addBuildPointAt: (x, y) => { build.pts.push([x, y]); refreshBuild(); }, // 시험: 조준 없이 바닥 점

@@ -136,6 +136,26 @@
     .scan-bottom > :first-child { display: none; }
   }
   /* 미리보기 */
+  /* 달리기 끝: 내 차 자랑하기 */
+  .brag-screen { position: fixed; inset: 0; display: flex; padding: 20px 28px; z-index: 6; overflow: auto; }
+  .brag-main { flex: 1; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(280px, 1fr); gap: 24px; align-items: center; }
+  .brag-car { position: relative; border-radius: 24px; overflow: hidden; min-height: 320px; height: 100%; max-height: 80vh; display: grid; place-items: center; }
+  .brag-car #bragShot { width: 100%; height: 100%; object-fit: contain; }
+  .brag-name { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); max-width: 60%; max-height: 22%; background: #fff; border-radius: 12px; padding: 6px 14px; box-shadow: 0 4px 14px rgba(0,0,0,.12); }
+  .brag-side { display: flex; flex-direction: column; gap: 14px; }
+  .brag-kicker { margin: 0; color: var(--c-301); font-weight: 750; letter-spacing: .02em; }
+  .brag-block { display: flex; flex-direction: column; gap: 12px; }
+  .brag-lead { margin: 0; font-size: 1.15rem; line-height: 1.55; color: var(--fg-2); }
+  .brag-qr { display: flex; gap: 16px; align-items: center; padding: 14px; border-radius: 18px; }
+  .brag-qr .qr { width: 150px; height: 150px; flex-shrink: 0; }
+  .brag-qr .qr svg { width: 100%; height: 100%; display: block; border-radius: 8px; }
+  .brag-qr p { margin: 0; line-height: 1.55; font-size: 1rem; }
+  @media (max-width: 760px) {
+    .brag-screen { padding: 14px 16px; }
+    .brag-main { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    .brag-car { min-height: 34vh; height: 34vh; }
+    .brag-qr .qr { width: 120px; height: 120px; }
+  }
   .preview-screen { position: fixed; inset: 0; display: flex; flex-direction: column; padding: 16px 24px; gap: 12px; z-index: 5; overflow: auto; }
   .preview-top { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: center; flex-shrink: 0; }
   .preview-top > :first-child { justify-self: start; }
@@ -269,6 +289,29 @@
     <div class="shot-wrap"><button class="scan-shot" id="scanShot" disabled aria-label="찍기"></button><span class="shot-label" aria-hidden="true">찍기</span></div>
     <button class="btn ghost" id="scanSkip">도안 없이 기본 차로</button>
   </div>
+</div>
+
+<!-- ───── 달리기 끝: 내 차 자랑하기 (모니터로 보내기) ───── -->
+<div id="brag" class="brag-screen" hidden lang="ko">
+  <div class="room-bg"></div>
+  <main class="brag-main">
+    <div class="brag-car glass"><img id="bragShot" alt="내가 만든 차"><img id="bragName" class="brag-name" alt="" hidden></div>
+    <section class="brag-side">
+      <p class="brag-kicker">달리기 끝!</p>
+      <h2 class="preview-title" id="bragTitle">멋지게 달렸어요!</h2>
+      <div id="bragAsk" class="brag-block">
+        <p class="brag-lead">내 차를 <b>큰 화면</b>에 보여 줄까요?<br>다른 친구들의 차와 함께 도시를 달려요.</p>
+        <button class="btn primary xl" id="btnBrag">내 차 자랑하기</button>
+        <button class="btn ghost lg" id="btnBragHome">그냥 끝내기</button>
+        <p class="start-msg" id="bragMsg" aria-live="polite"></p>
+      </div>
+      <div id="bragDone" class="brag-block" hidden>
+        <p class="brag-lead"><b>큰 화면을 봐요!</b> 곧 내 차가 나타나요.</p>
+        <div class="brag-qr glass solid"><div id="bragQr" class="qr"></div><p><b>집에서도 보기</b><br>부모님 휴대폰 카메라로<br>이 그림을 찍어 보세요<br><span class="muted" id="bragKeep">7일 동안 볼 수 있어요</span></p></div>
+        <button class="btn primary lg" id="btnBragDone">처음으로</button>
+      </div>
+    </section>
+  </main>
 </div>
 
 <!-- ───── 나만의 차 미리보기 ───── -->

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>나만의 차</title>
+<style>
+/*THEME*/
+  body { min-height: 100%; overflow-x: hidden; }
+  .page { min-height: 100vh; display: flex; flex-direction: column; gap: 14px; padding: 16px; max-width: 760px; margin: 0 auto; }
+  .kick { margin: 4px 0 0; color: var(--c-301); font-weight: 750; font-size: .95rem; }
+  .title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: clamp(1.4rem, 6vw, 2rem); font-weight: 850; color: var(--c-301); letter-spacing: -0.03em; }
+  .title img { height: clamp(44px, 12vw, 70px); max-width: 70vw; object-fit: contain; background: #fff; border-radius: 12px; padding: 4px 10px; box-shadow: 0 2px 10px rgba(0,40,80,.08); }
+  .stage { position: relative; height: min(46vh, 520px); border-radius: 22px; overflow: hidden; touch-action: none; }
+  .stage canvas { width: 100%; height: 100%; display: block; }
+  .hint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); font-size: .8rem; color: var(--fg-3); background: rgba(255,255,255,.7); padding: 4px 10px; border-radius: 999px; pointer-events: none; }
+  .buttons { display: flex; gap: 10px; }
+  .buttons .btn { flex: 1; }
+  .btn { border: 0; border-radius: 14px; padding: 14px 16px; font-weight: 750; font-size: 1rem; background: rgba(255,255,255,.85); color: var(--c-301); box-shadow: 0 2px 10px rgba(0,40,80,.08); }
+  .btn.primary { background: var(--c-301); color: #fff; }
+  .flats { display: flex; gap: 8px; }
+  .flats img { width: calc(50% - 4px); border-radius: 8px; background: #fff; }
+  .card { padding: 14px 16px; border-radius: 18px; line-height: 1.55; font-size: .95rem; color: var(--fg-2); }
+  .gone { text-align: center; padding: 40px 20px; }
+  .gone h1 { font-size: 1.5rem; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<div class="room-bg"></div>
+<main class="page" id="page">
+  <p class="kick">도로 위의 상상 · 나만의 차</p>
+  <p class="card glass" id="loading">차를 불러오는 중이에요…</p>
+</main>
+<!--APP-->
+</body>
+</html>
