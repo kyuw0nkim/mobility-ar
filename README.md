@@ -343,6 +343,7 @@ node test/xr-mock/make-frames.mjs bar && cp -r test/xr-mock dist/ && node test/e
 node test/xr-mapper-sim.mjs    # 마커 하나씩 지도 시뮬레이션 (8cm 마커 18개, ARCore 밀림 0~2%)
 node test/xr-pair.mjs          # 마커 2개 같이: 지도 만들기(하나씩 ↔ 2개 같이, ARCore 밀림 0~3%), 위치 맞추기(1개 ↔ 2개 보이게)
 node test/xr-record.mjs        # 경로 기록 탭: ARCore 밀림·튐, 테이블 기울기, 마커가 오래 안 보일 때 저장되는 점의 오차 (앵커 포함)
+node test/xr-layout.mjs        # 실제 전시 마커 배치(diorama.json)로 지도 만들기·걸으며 보기 오차: 마커 추가·크게·모서리 정밀 등 비교
 node test/xr-walk.mjs          # 서서 걸으며 볼 때 차가 제자리에 붙어 보이는지 (3D·위아래 오차, 앵커 있을 때·없을 때)
 node test/e2e-ar-anchors.mjs   # 가짜 ARCore 앵커: 앵커가 옮겨지면 차도 같이, 마커를 보면 마커 쪽으로, 앵커 미지원 기기
 node test/e2e-ar-map.mjs       # 가짜 ARCore로 AR 지도 만들기(2개 같이) → 위치 다시 맞춤 → 실제 배치와 비교
