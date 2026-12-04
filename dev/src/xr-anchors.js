@@ -21,11 +21,14 @@ export class AnchorField {
     this.items = [];
     this.enabled = true; // 기기가 앵커를 못 만들면 false (그래도 pin/resolve는 그대로 동작, 고침만 없음)
     this.version = 0; // 앵커가 움직일 때마다 +1 (맞춘 위치를 다시 계산할지 판단)
+    this.bigFix = 0.025; // 한 프레임에 이만큼(m) 넘게 옮겨지면 '크게 고침'
+    this.bigFixAt = -Infinity;
   }
   reset() {
     for (const it of this.items) if (it.anchor) { try { it.anchor.delete(); } catch (e) { /* 무시 */ } }
     this.items = [];
     this.enabled = true;
+    this.bigFixAt = -Infinity;
     this.version++;
   }
   nearest(w) {
@@ -69,6 +72,7 @@ export class AnchorField {
       const dp = Math.hypot(q.p[0] - it.cur.p[0], q.p[1] - it.cur.p[1], q.p[2] - it.cur.p[2]);
       const dy = Math.abs(Math.atan2(Math.sin(q.yaw - it.cur.yaw), Math.cos(q.yaw - it.cur.yaw)));
       if (dp > 2e-4 || dy > 2e-4) { it.moved += dp; it.cur = q; this.version++; }
+      if (dp > this.bigFix) this.bigFixAt = performance.now(); // ARCore가 한 번에 크게 고침 (관람객에게 마커를 비춰 달라고 할 때)
     }
   }
   // 점 w(세계)를 앵커 it 기준으로 기억

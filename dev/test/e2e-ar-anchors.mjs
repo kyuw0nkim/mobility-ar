@@ -7,10 +7,10 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const mock = readFileSync(new URL('./xr-mock/mock-webxr.js', import.meta.url), 'utf8');
 let fail = false;
 
-async function open(anchorsOn) {
+async function open(anchorsOn, admin = true) {
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const page = await browser.newPage({ viewport: { width: 412, height: 860 } });
-  await page.addInitScript("window.__raimAutoAdmin = '4300';");
+  if (admin) await page.addInitScript("window.__raimAutoAdmin = '4300';");
   const errs = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errs.push(m.text()); });
   await page.addInitScript(`window.__mockAnchors = ${anchorsOn};\n${mock}`);
   await page.goto('http://localhost:8765/index.html?lite=0');
@@ -52,6 +52,23 @@ const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) * 100;
   const s = await st(page);
   console.log(`[앵커 미지원 기기] 맞춤 완료: ${s.ready} · 상단 글: ${await page.textContent('#debug')} · errors: ${JSON.stringify(errs)}`);
   if (!s.ready || errs.length) fail = true;
+  await browser.close();
+}
+{
+  // 관람객: ARCore가 공간을 크게 고쳤는데 마커가 안 보이면 '표식을 잠깐 비춰 주세요', 마커를 보면 사라짐
+  const { browser, page, errs } = await open(true, false);
+  await page.waitForTimeout(1000);
+  const before = await page.textContent('#status');
+  await page.evaluate(() => { window.__mockBlank = true; });
+  await page.waitForTimeout(800);
+  await page.evaluate(() => { window.__mockAnchorShift = [0.04, 0, 0]; });
+  await page.waitForTimeout(400);
+  const during = await page.textContent('#status');
+  await page.evaluate(() => { window.__mockBlank = false; });
+  await page.waitForTimeout(1500);
+  const after = await page.textContent('#status');
+  console.log(`[관람객 안내] 평소: "${before}" → 앵커 크게 고침·마커 안 보임: "${during}" → 마커 다시 봄: "${after}"`);
+  if (/표식을 잠깐/.test(before) || !/표식을 잠깐/.test(during) || /표식을 잠깐/.test(after) || errs.length) fail = true;
   await browser.close();
 }
 console.log(fail ? '실패' : '통과');

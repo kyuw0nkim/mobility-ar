@@ -621,7 +621,9 @@ function handleDetections(job, img, res) {
       let span = 0;
       for (const a of vis) for (const b of vis) span = Math.max(span, Math.hypot(a.x - b.x, a.y - b.y));
       fuser.minSpan = 3 * markerSize(); // 마커 한 변의 3배 넘게 떨어져 보여야 '2개 기준' (8cm 마커면 24cm)
-      if (fuser.add(levelEstimate(r.pose, wc, anchor, span), r.count) && fuser.ready && drift.sighted(fuser.result, fuser.lastItem) && recording.active) refreshRecordVis();
+      const added = fuser.add(levelEstimate(r.pose, wc, anchor, span), r.count);
+      if (added) lastSightAt = performance.now();
+      if (added && fuser.ready && drift.sighted(fuser.result, fuser.lastItem) && recording.active) refreshRecordVis();
     }
   }
   if (!fuser.ready) return;
@@ -845,6 +847,14 @@ function anchorText() {
 }
 function setText(id, text) { if (shown.get(id) !== text) { shown.set(id, text); $(id).textContent = text; } }
 function setClass(id, cls, on) { const k = id + '.' + cls; if (shown.get(k) !== on) { shown.set(k, on); $(id).classList.toggle(cls, on); } }
+// 관람객에게 '마커를 잠깐 비춰 주세요': 마커를 안 본 채 오래 움직였거나(위치가 조금씩 밀림), ARCore가 공간을 크게 고친 뒤 아직 마커를 못 봄.
+// 인식률로 판단하지 않는 까닭: 관람객은 차를 보느라 마커가 화면 밖에 있는 게 정상이라 인식률은 늘 낮다
+const HINT_AWAY_M = 3, HINT_AWAY_MS = 60000, HINT_FIX_MS = 8000;
+let lastSightAt = -Infinity;
+function markerHint(now) {
+  if (drift.sinceSight() > HINT_AWAY_M || now - lastSightAt > HINT_AWAY_MS) return true;
+  return anchors.bigFixAt > lastSightAt && now - anchors.bigFixAt < HINT_FIX_MS;
+}
 function setGuide(msg, ok) {
   setText('status', msg);
   setClass('status', 'warn', !ok);
@@ -888,6 +898,7 @@ function updateHud(t) {
     else if (cfg.pathStale) msg = '아직 준비 중이에요. 직원에게 알려 주세요';
     else if (SHOW_BARRICADE && barricade && controller.state === 'stop') { msg = '바리케이드 앞에서 멈췄어요. 바리케이드를 치우면 다시 출발해요'; ok = true; }
     else if (SHOW_BARRICADE && barricade && controller.state === 'brake') { msg = '바리케이드를 알아보고 속도를 줄이고 있어요'; ok = true; }
+    else if (markerHint(now)) msg = '차가 길에서 벗어나 보이면 도로 가장자리의 검은 네모 표식을 잠깐 비춰 주세요';
     else if (!fuser.result.multi && mapPairable()) { msg = '조금 뒤로 물러나 검은 네모 표식 2개가 함께 보이게 비추면 차가 더 정확히 달려요'; ok = true; }
     else { msg = SHOW_BARRICADE ? '자율주행차가 달리고 있어요. 길 위에 바리케이드를 세워 보세요' : '자율주행차가 달리고 있어요'; ok = true; }
   } else if (mapping.active) {
@@ -1196,7 +1207,7 @@ window.__raimAR = {
   setPeekRange: (near, far) => { cfg.car.peekNear = near; cfg.car.peekFar = far; }, // 시험: 지붕 열리는 거리(m), 저장 안 함
   carMaterials: () => { const a = []; carObj.traverse((o) => { if (o.isMesh) a.push(o.material.type); }); return a; },
   get state() {
-    return { roadMarkers: cfg.roadMarkers, path: cfg.path, ready: fuser.ready, count: fuser.count, align: fuser.result, anchors: anchors.stats(), s: controller.s, v: controller.v,
+    return { roadMarkers: cfg.roadMarkers, path: cfg.path, ready: fuser.ready, count: fuser.count, align: fuser.result, anchors: anchors.stats(), markerHint: fuser.ready && markerHint(performance.now()), sinceSight: drift.sinceSight(), s: controller.s, v: controller.v,
       carState: controller.state, gap: controller.gap, barricade, barricadeSeenNow, recPts: recording.pts, snapped: recording.snapped, lastSnap, scan: scanCoverage(),
       mapping: mapping.active ? mapping.mapper.status() : null,
       lastMapResult, roadHeight: roadH(),
