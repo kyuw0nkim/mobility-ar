@@ -19,9 +19,10 @@ import { createCarFlow, DEFAULT_VEHICLE } from './car-flow.js';
 import { BuildingLayer, KIND_NAME, valid as validBuilding, centroid, footprint, heightOnVertical, makeOccluder } from './buildings.js';
 import { isSheetMap } from './config.js';
 import {
-  intrinsicsFromProjection, worldFromCv, levelEstimate, AlignmentFuser, roadToWorldMatrix, roadToCv, rayToRoad, rayInRoad, worldToRoad, DriftCorrector,
+  intrinsicsFromProjection, worldFromCv, levelEstimate, AlignmentFuser, roadToWorldMatrix, roadToCv, rayToRoad, rayInRoad, worldToRoad, DriftCorrector, CM,
 } from './xr-align.js';
 import { AnchorField } from './xr-anchors.js';
+import { MapCheck, markerGrade } from './map-check.js';
 import { XRCameraReader } from './xr-camera.js';
 import { XRPairMapper } from './xr-mapper.js';
 import { createAdminGate } from './admin.js';
@@ -199,6 +200,10 @@ function rebuildWorld(keepProgress = true) {
     barTracker = new BarricadeTracker(cfg.barricadeTracking);
     barricade = null;
   }
+  // 지도 점검: 지도가 바뀌면 처음부터
+  mapById = new Map(cfg.roadMarkers.map((m) => [m.id, m]));
+  const ck = JSON.stringify(cfg.roadMarkers);
+  if (ck !== checkKey) { checkKey = ck; mapCheck.reset(); checkView = null; }
   // 마커 테두리
   clearGroup(markerLayer); markerVis.clear();
   for (const m of cfg.roadMarkers) {
@@ -228,6 +233,44 @@ const anchors = new AnchorField();
 fuser.field = anchors; drift.field = anchors;
 function resetAlign() { fuser.reset(); drift.reset(); anchors.reset(); }
 let mosaicKey = null; // 도로 영상 설정 키 (실제 영상은 detectClient 쪽)
+// 지도 점검 (관리자): 마커 2개 이상 같이 보일 때 마커끼리의 거리·방향을 지도와 비교해 마커마다 지도 어긋남을 추정 (map-check.js)
+const mapCheck = new MapCheck();
+let mapById = new Map(), checkKey = '', checkView = null;
+const GRADE_COL = { ok: [0x3ddc84, 0x1f6f45, '#3ddc84'], warn: [0xffd60a, 0x7a6a10, '#ffd60a'], bad: [0xff453a, 0x7a2420, '#ff6b5e'], arcore: [0xff9f0a, 0x7a4c08, '#ff9f0a'] };
+function gradeOf(id) { return markerGrade(mapById.get(id), mapCheck.offsets(mapById).get(id)); }
+function gradeLabel(id) {
+  const g = gradeOf(id), off = mapCheck.offsets(mapById).get(id);
+  if (g === 'bad' || g === 'warn') return `${id} · 지도 ${off.d.toFixed(1)}cm 어긋남`;
+  if (g === 'arcore') return off ? `${id} · ARCore로만 · ${off.d.toFixed(1)}cm` : `${id} · ARCore로만 정함`;
+  return off ? `${id} · ${off.d.toFixed(1)}cm` : `${id} · 확인 중`;
+}
+// 화면 모서리(px) → 마커 가운데(대각선 교점)를 지나는 광선을 도로 면(z=0)에 내린 세계 수평 위치 (cm)
+function markerRoadPoint(c, K, wc) {
+  const [p0, p1, p2, p3] = c;
+  const d1 = [p2[0] - p0[0], p2[1] - p0[1]], d2 = [p3[0] - p1[0], p3[1] - p1[1]];
+  const den = d1[0] * d2[1] - d1[1] * d2[0];
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((p1[0] - p0[0]) * d2[1] - (p1[1] - p0[1]) * d2[0]) / den;
+  const u = p0[0] + d1[0] * t, v = p0[1] + d1[1] * t;
+  const r = [(u - K[2]) / K[0], (v - K[5]) / K[4], 1];
+  const d = [0, 1, 2].map((k) => wc.R[k * 3] * r[0] + wc.R[k * 3 + 1] * r[1] + wc.R[k * 3 + 2] * r[2]);
+  // 도로 면(z=0)은 세계 높이 A.p[1]의 수평면: 광선과 만나는 세계 점의 수평 위치 (X, -Z) cm
+  if (d[1] > -1e-3) return null;
+  const k = (fuser.result.p[1] - wc.t[1]) / d[1];
+  if (!(k > 0)) return null;
+  return [(wc.t[0] + d[0] * k) / CM, -(wc.t[2] + d[2] * k) / CM];
+}
+// 관리자 안내 끝에 붙는 지도 점검 요약
+function mapCheckText() {
+  const bad = [], arc = [];
+  for (const m of cfg.roadMarkers) {
+    const g = gradeOf(m.id);
+    if (g === 'bad' || g === 'warn') bad.push(`${m.id}번 ${mapCheck.offsets(mapById).get(m.id).d.toFixed(1)}cm`);
+    else if (g === 'arcore') arc.push(m.id);
+  }
+  if (!bad.length && !arc.length) return '';
+  return ` · 지도 점검: ${bad.length ? `어긋남 ${bad.join(', ')}` : ''}${bad.length && arc.length ? ' / ' : ''}${arc.length ? `ARCore로만 정한 마커 ${arc.join(', ')}` : ''}`;
+}
 let scanPercent = 0; // 경로 기록 중 비춘 범위(%) — 워커가 1초에 한 번 알려 줌
 let laneBusy = false; // 중앙선 맞추기 계산 중
 let lastT = null, lastDet = -Infinity, detMs = 0, fps = 0, detCount = 0;
@@ -531,7 +574,7 @@ function onXRFrame(t, frame) {
   pathLine.visible = !cfg.pathStale && (showPath || recording.active) && !mapping.active;
   markerLayer.visible = gate.on && !mapping.active;
   const now = performance.now();
-  for (const [id, mat] of markerVis) mat.color.set(now - (lastSeen.get(id) || -1e9) < 600 ? 0x3ddc84 : 0x1f6f45);
+  for (const [id, mat] of markerVis) { const c = GRADE_COL[gradeOf(id) || 'ok']; mat.color.set(now - (lastSeen.get(id) || -1e9) < 600 ? c[0] : c[1]); }
   occlusion.update(frame, pose ? pose.views[0] : null, { enabled: !!pose && depthWanted() && !mapping.active, supported: depth.supported, format: depth.format });
   renderer.render(scene, camera);
   updateHud(t);
@@ -627,6 +670,13 @@ function handleDetections(job, img, res) {
     }
   }
   if (!fuser.ready) return;
+  // 지도 점검: 보인 도로 마커들의 세계 수평 위치(화면 광선 → 도로 면)
+  if (road.length) {
+    const seenR = [];
+    for (const m of road) { const q = markerRoadPoint(m.c, K, wc); if (q) seenR.push({ id: m.id, u: q[0], v: q[1] }); }
+    if (seenR.length >= 2) mapCheck.add(seenR, mapById);
+    if (gate.on) checkView = { w: img.width, h: img.height, t: performance.now(), items: road.map((m) => ({ c: m.c, label: gradeLabel(m.id), col: GRADE_COL[gradeOf(m.id) || 'ok'][2] })) };
+  }
   if (recordAfterMap) { recordAfterMap = false; if (gate.on && !recording.active) setRecording(true); }
   // 지금 카메라에서 본 도로 자세 (마커가 안 보여도 ARCore + 맞춘 위치로 계산)
   const camPose = roadToCv(fuser.result, wc);
@@ -806,7 +856,7 @@ function setRoadHeight(h, msg) {
 // 화면 전체 크기 캔버스라서, 지우거나 그릴 때마다 AR 화면 위 층 전체를 다시 합성한다 → 그릴 것이 있을 때만
 let dbgDrawn = false, dbgKey = null;
 function drawDetections() {
-  const v = mapping.active ? mapping.view : null;
+  const v = mapping.active ? mapping.view : gate.on ? checkView : null;
   const live = !!v && v.items.length > 0 && performance.now() - v.t <= 800;
   const key = live ? v : null;
   if (key === dbgKey) return; // 새 인식 결과가 없으면 그대로
@@ -925,7 +975,7 @@ function updateHud(t) {
   }
   else if (cfg.pathStale) msg = '경로가 없어요. [경로 기록]으로 만들어 주세요';
   else if (!fuser.result.multi && mapPairable()) { msg = '위치 맞춤(마커 1개 기준, 임시). 마커 2개가 같이 보이게 비추면 방향이 정확해져요'; ok = true; }
-  else { const k = fuser.result.multi ? '(마커 2개 기준)' : ''; msg = seen ? `위치 맞춤 완료${k}. 마커를 볼 때마다 더 정확해져요` : `위치 맞춤 완료${k}. 마커가 안 보여도 계속 달려요`; ok = true; }
+  else { const k = fuser.result.multi ? '(마커 2개 기준)' : ''; msg = (seen ? `위치 맞춤 완료${k}. 마커를 볼 때마다 더 정확해져요` : `위치 맞춤 완료${k}. 마커가 안 보여도 계속 달려요`) + mapCheckText(); ok = true; }
   setGuide(msg, ok);
 }
 
@@ -988,7 +1038,8 @@ function finishMapping() {
   if (st.confirmed.length < 2) { flash('마커가 2개 이상 등록돼야 해요. 이웃한 마커 2개가 한 화면에 같이 들어오게 비춰 주세요', 4000); return; }
   const res = mp.solve();
   scaleCarFromSheet(mp.size);
-  cfg.roadMarkers = res.markers;
+  // 이웃과 같이 안 보여 ARCore 위치로만 정한 마커는 q: 'arcore' (지도 점검에서 주황으로)
+  cfg.roadMarkers = res.markers.map((m) => (res.arcoreOnly.includes(m.id) ? { ...m, q: 'arcore' } : m));
   cfg.pathStale = true; // 좌표가 바뀌었으니 이전 경로는 쓸 수 없음
   save();
   lastMapResult = res;
@@ -1207,7 +1258,7 @@ window.__raimAR = {
   setPeekRange: (near, far) => { cfg.car.peekNear = near; cfg.car.peekFar = far; }, // 시험: 지붕 열리는 거리(m), 저장 안 함
   carMaterials: () => { const a = []; carObj.traverse((o) => { if (o.isMesh) a.push(o.material.type); }); return a; },
   get state() {
-    return { roadMarkers: cfg.roadMarkers, path: cfg.path, ready: fuser.ready, count: fuser.count, align: fuser.result, anchors: anchors.stats(), markerHint: fuser.ready && markerHint(performance.now()), sinceSight: drift.sinceSight(), s: controller.s, v: controller.v,
+    return { roadMarkers: cfg.roadMarkers, path: cfg.path, ready: fuser.ready, count: fuser.count, align: fuser.result, anchors: anchors.stats(), mapCheck: Object.fromEntries([...mapCheck.offsets(mapById)].map(([id, o]) => [id, { ...o, grade: gradeOf(id) }])), markerHint: fuser.ready && markerHint(performance.now()), sinceSight: drift.sinceSight(), s: controller.s, v: controller.v,
       carState: controller.state, gap: controller.gap, barricade, barricadeSeenNow, recPts: recording.pts, snapped: recording.snapped, lastSnap, scan: scanCoverage(),
       mapping: mapping.active ? mapping.mapper.status() : null,
       lastMapResult, roadHeight: roadH(),
