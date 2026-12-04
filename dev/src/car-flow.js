@@ -308,6 +308,8 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     // AR 시작에 실패해 미리보기에 남았으면 3D를 다시 켬
     resume() { if (!$('preview').hidden && !pv && painted) { $('previewCanvas').parentElement.style.background = ''; startPreview3D(); } },
     reset() { painted = null; scan = { vehicle: null, ext: null, int: null }; },
+    // 내 차 자랑하기용: 스캔한 도안 사진(없으면 null: 기본 차로 달린 것)
+    snapshot() { return painted && (scan.ext || scan.int) ? { vehicle: painted.vehicle, ext: scan.ext, int: scan.int, painted } : null; },
     // 시험용: 사진(ImageData) 한 장으로 바로 스캔
     async scanImageData(img) {
       if (!ensureDetector()) return { ok: false };
@@ -319,5 +321,7 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     // 시험용: 빈 도안 차를 미리보기로, 보는 각도 고정(라디안, null이면 돌기)
     async previewBlank(vehicle) { painted = await paintCar(vehicle); close(); openPreview(false); },
     setPreviewAngle(a) { if (pv) pv.fixAng = a; },
+    // 시험용: 펴진 도안 캔버스를 스캔한 것처럼 넣고 미리보기로
+    async testPages(vehicle, pages) { scan = { vehicle, ext: pages.ext || null, int: pages.int || null }; await finish(); },
   };
 }

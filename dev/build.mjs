@@ -48,6 +48,17 @@ for (const [entry, page, out, worker] of [['src/app.js', 'src/index.html', 'dist
   console.log(out, (html.length / 1024).toFixed(0) + ' KB');
 }
 
+// 내 차 자랑하기: 모니터 퍼레이드(show.html)·집에서 보기(car.html). 마커 인식이 필요 없어 aruco를 넣지 않음
+for (const [entry, page, out] of [['src/show.js', 'src/show.html', 'dist/show.html'], ['src/car-page.js', 'src/car.html', 'dist/car.html']]) {
+  const js = await bundle(entry);
+  const html = readFileSync(page, 'utf8').replace('/*THEME*/', () => theme).replace('<!--APP-->', () => `<script>\n${js}\n</script>`);
+  writeFileSync(out, html);
+  console.log(out, (html.length / 1024).toFixed(0) + ' KB');
+}
+// 서버 함수 (Vercel: 저장소 맨 위 api/show.js). 시험 서버(tools/serve.mjs)는 dev/api/show.cjs를 바로 씀
+mkdirSync('dist/api', { recursive: true });
+copyFileSync('api/show.cjs', 'dist/api/show.js');
+
 // PWA: 앱 정보(manifest)와 서비스 워커
 const manifest = {
   name: '도로 위의 상상', short_name: '도로 위의 상상', lang: 'ko',
@@ -75,7 +86,7 @@ self.addEventListener('activate', (e) => {
 });
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin || new URL(req.url).pathname.startsWith('/api/')) return; // 서버 질의(자랑하기)는 저장 안 함
   e.respondWith(fetch(req).then((res) => {
     if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {}); }
     return res;
@@ -86,8 +97,10 @@ self.addEventListener('fetch', (e) => {
 console.log('dist/manifest.webmanifest, dist/sw.js', VERSION);
 
 if (process.argv.includes('--publish')) {
-  for (const f of ['index.html', 'marker.html', 'manifest.webmanifest', 'sw.js']) copyFileSync(`dist/${f}`, `../${f}`);
+  for (const f of ['index.html', 'marker.html', 'show.html', 'car.html', 'manifest.webmanifest', 'sw.js']) copyFileSync(`dist/${f}`, `../${f}`);
+  mkdirSync('../api', { recursive: true });
+  copyFileSync('dist/api/show.js', '../api/show.js');
   mkdirSync('../assets', { recursive: true });
   for (const [, name] of ASSETS) copyFileSync(`dist/assets/${name}`, `../assets/${name}`);
-  console.log('../index.html(AR), ../marker.html(마커), ../assets/ 갱신');
+  console.log('../index.html(AR), ../marker.html(마커), ../show.html(퍼레이드), ../car.html(집에서 보기), ../api/show.js, ../assets/ 갱신');
 }
