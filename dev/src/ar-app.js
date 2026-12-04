@@ -136,6 +136,10 @@ let showBuildings = false;
 let barTracker = null;
 let barricade = null; // 추적 중인 바리케이드 {x, y, dx, dy, width} (도로 좌표)
 let barricadeSeenNow = false;
+// 바리케이드: 인식·정지 계산은 그대로 두고 화면(상자, 안내 문구, 해제 버튼, 인식·판단 카드)에는 안 보임. 다시 보이려면 true
+const SHOW_BARRICADE = false;
+for (const id of ['cardSense', 'cardJudge', 'btnClear']) $(id).hidden = !SHOW_BARRICADE;
+if (!SHOW_BARRICADE) { $('hud').style.gridTemplateColumns = '1fr'; $('hud').style.maxWidth = '360px'; } // 제어 카드만
 const clearance = () => clearanceOf(cfg);
 const markerVis = new Map();
 // 나만의 차: 관람객이 스캔한 도안(없으면 기본 그림)을 입힌 차. 태블릿이 차에 가까이 가면 지붕이 사라지고 실내가 보임
@@ -500,7 +504,7 @@ function onXRFrame(t, frame) {
   controller.update(dt, P, barricade, clearance());
   carObj.userData.setBrake(controller.state !== 'drive');
   if (barricade) {
-    barVis.group.visible = true;
+    barVis.group.visible = SHOW_BARRICADE;
     barVis.group.position.set(barricade.x, barricade.y, cfg.barricade.height / 2);
     barVis.group.rotation.set(0, 0, Math.atan2(barricade.dy, barricade.dx));
     const col = controller.gap !== null ? 0xff3b30 : 0xffc400;
@@ -882,10 +886,10 @@ function updateHud(t) {
     if (trackingPoor) msg = '태블릿을 조금 더 천천히 움직여 주세요';
     else if (!fuser.ready) msg = mapPairable() ? '도로 가장자리의 검은 네모 표식 2개가 함께 보이게 화면에 담아 주세요. 알아보면 내 차가 나타나요' : '도로 가장자리의 검은 네모 표식을 화면에 담아 주세요. 알아보면 내 차가 나타나요';
     else if (cfg.pathStale) msg = '아직 준비 중이에요. 직원에게 알려 주세요';
-    else if (barricade && controller.state === 'stop') { msg = '바리케이드 앞에서 멈췄어요. 바리케이드를 치우면 다시 출발해요'; ok = true; }
-    else if (barricade && controller.state === 'brake') { msg = '바리케이드를 알아보고 속도를 줄이고 있어요'; ok = true; }
+    else if (SHOW_BARRICADE && barricade && controller.state === 'stop') { msg = '바리케이드 앞에서 멈췄어요. 바리케이드를 치우면 다시 출발해요'; ok = true; }
+    else if (SHOW_BARRICADE && barricade && controller.state === 'brake') { msg = '바리케이드를 알아보고 속도를 줄이고 있어요'; ok = true; }
     else if (!fuser.result.multi && mapPairable()) { msg = '조금 뒤로 물러나 검은 네모 표식 2개가 함께 보이게 비추면 차가 더 정확히 달려요'; ok = true; }
-    else { msg = '자율주행차가 달리고 있어요. 길 위에 바리케이드를 세워 보세요'; ok = true; }
+    else { msg = SHOW_BARRICADE ? '자율주행차가 달리고 있어요. 길 위에 바리케이드를 세워 보세요' : '자율주행차가 달리고 있어요'; ok = true; }
   } else if (mapping.active) {
     const st = mapping.mapper.status();
     const one = mapping.mapper.lastCount === 1;
