@@ -385,7 +385,10 @@ function inv3x3(A) {
 // 지도 만들기 (AR 안에서): 위의 2개 같이 방식 + 마커 하나씩 방식(XRMarkerMapper)을 함께 돌린다.
 // 하나씩 방식은 완료 순간 지도를 세계에 놓는 데(바로 위치 맞춤) 쓰고, 이웃과 한 번도 같이 안 보인 마커는 이걸로라도 자리를 정한다(덜 정확하다고 알려 줌).
 export class XRPairMapper {
-  constructor({ size = 8, excludeIds = [], maxId = 49, minSize = 20 } = {}) {
+  // minSize: 화면에서 마커 크기(넓이의 제곱근, px)가 이보다 작으면 안 씀. 20이었는데, 마커 간격이 1m를 넘는 전시 디오라마에서는
+  // 이웃 2개를 같이 담으려고 물러서면 둘 다 20px 아래로 보여 이웃과 연결이 거의 안 됐다(test/xr-layout.mjs: 12개 중 10개가 ARCore로만).
+  // 14로 낮추면 연결되는 마커가 늘고(10개 → 4개) 지도 오차도 줄어든다(11 → 8cm). 작게 보인 장면이 섞이는 대신
+  constructor({ size = 8, excludeIds = [], maxId = 49, minSize = 14 } = {}) {
     this.size = size; this.minSize = minSize;
     this.exclude = new Set(excludeIds); this.maxId = maxId;
     this.pair = new LevelPairMapper({ size });

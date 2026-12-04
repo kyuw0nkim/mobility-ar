@@ -73,7 +73,7 @@ function fit(map, truth) {
   return { toMap, mean: errs.reduce((x, y) => x + y, 0) / errs.length, max: Math.max(...errs), n: A.length };
 }
 
-function mapRun(truth, { px, drift = 0.01, minSize = 20 }) {
+function mapRun(truth, { px, drift = 0.01, minSize = 14 }) {
   const mapper = new XRPairMapper({ size: truth[0].size, minSize });
   let dp = [0, 0, 0], dDir = gauss() * 3, prev = null;
   const ring = truth.filter((q) => BASE.some((b) => b.id === q.id) || q.id < 40 && !(q.x === (X0 + X1) / 2 && q.y === (Y0 + Y1) / 2));
@@ -159,9 +159,8 @@ function viewRun(truth, map, toMap, { px, drift = 0.015, steps = 1500 }) {
 }
 
 const cases = [
-  ['지금 (8cm 12개)', {}, 0.8],
-  ['지도 만들기 크기 기준 20→14px', { minSize: 14 }, 0.8],
-  ['지도 만들기 크기 기준 20→10px', { minSize: 10 }, 0.8],
+  ['예전 (8cm 12개, 지도 만들기 크기 기준 20px)', { minSize: 20 }, 0.8],
+  ['지금 (8cm 12개, 크기 기준 14px)', {}, 0.8],
   ['모서리 더 정확히 찾기 (잡음 0.8→0.3px)', {}, 0.3],
   ['한가운데 1개 추가 (13개)', { center: true }, 0.8],
   ['변마다 사이에 1개씩 추가 (24개, 간격 50~80cm)', { between: true }, 0.8],
@@ -177,7 +176,7 @@ for (const [name, o, px] of cases) {
   for (const sd of seeds) {
     reseed(sd);
     const truth = makeLayout(o);
-    const m = mapRun(truth, { px, minSize: o.minSize || 20 });
+    const m = mapRun(truth, { px, minSize: o.minSize || 14 });
     reseed(sd + 100);
     const v = viewRun(truth, m.markers, m.toMap, { px });
     acc.ao += m.arcoreOnly; acc.mm += m.mean; acc.mx = Math.max(acc.mx, m.max); acc.r += v.road.mean; acc.r9 += v.road.p90; acc.m += v.mk.mean; acc.m9 += v.mk.p90; acc.mp += v.multiPct;
