@@ -185,7 +185,8 @@ if (window.__raimSkipScan === undefined) window.__raimSkipScan = true;
     }
     getCameraImage(cam) {
       const gl = this.gl, { W, H } = data.meta;
-      const px = data.buf.subarray(cam._i * W * H * 4, (cam._i + 1) * W * H * 4);
+      // window.__mockBlank = true면 회색 화면(마커가 안 보이는 곳을 비춤)
+      const px = window.__mockBlank ? (this._blank || (this._blank = new Uint8Array(W * H * 4).fill(128))) : data.buf.subarray(cam._i * W * H * 4, (cam._i + 1) * W * H * 4);
       gl.bindTexture(gl.TEXTURE_2D, this.tex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, !!window.__mockFlip);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
