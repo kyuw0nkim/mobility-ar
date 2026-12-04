@@ -714,7 +714,6 @@ const gate = createAdminGate({
       if (mapping.active) setMapping(false);
       $('settings').hidden = true;
     }
-    $('versionTag').textContent = `${on ? '관리자 모드' : '관람 모드'} | ${__BUILD_DATE__} 업데이트`;
     flashUntil = 0;
     drawOverlay();
   },
@@ -725,7 +724,8 @@ $('btnGearUI').onclick = gear;
 $('btnLeaveAdmin').onclick = () => gate.exit();
 $('btnLeaveAdminUI').onclick = () => gate.exit();
 $('btnHome').onclick = () => location.reload();
-$('versionTag').textContent = `관람 모드 | ${__BUILD_DATE__} 업데이트`;
+$('versionTag').textContent = __VERSION__;
+$('versionTag').title = `${__BUILD_DATE__} 빌드`;
 // 좁은 화면에서 버튼 접기 (이 기기에만 기억)
 setupMenuToggle('raim-ar-menu-collapsed');
 $('btnFull').onclick = () => {
