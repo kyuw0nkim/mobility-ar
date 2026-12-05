@@ -1,5 +1,5 @@
 # 퍼레이드(show.html) 배경 장면: RAIM(서울로봇인공지능과학관) 건물 + 바위산 + 나무·아파트·소품 (로우폴리)
-# Blender를 파이썬 모듈(bpy)로 화면 없이 실행:  python3 tools/blender/parade_bg.py <출력 폴더> [단계 1~4] [--final]
+# Blender를 파이썬 모듈(bpy)로 화면 없이 실행:  python3 tools/blender/parade_bg.py <출력 폴더> [단계 1~4] [--final] [--time=morning|day|sunset|night]
 #   단계마다 지금까지 만든 장면을 퍼레이드 카메라 시점으로 렌더(step-N.png), 끝에 parade_bg.blend 저장
 # 좌표: three.js 퍼레이드와 같음 (z 위, x 화면 오른쪽, y 화면 안쪽, 차 길이 10). 차도는 y=-8.5~8.5, 인도는 ±8.5~11.9
 import bpy, bmesh, math, random, sys, os
@@ -7,8 +7,19 @@ from mathutils import Vector, noise
 
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
 OUT = args[0] if args else 'out'
+FONT_BOLD = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../node_modules/pretendard/dist/public/static/alternative/Pretendard-ExtraBold.ttf')
 STEP = int(args[1]) if len(args) > 1 else 4
 FINAL = '--final' in sys.argv
+TIME = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--time=')), 'day')
+# 시간대: 해(방향·색·세기), 하늘빛(주변광), 노출, 불빛(창·가로등·건물 조명) 세기
+TIMES = {
+    'morning': dict(sun=(-60, 40, -30), sun_col=(1.0, 0.88, 0.74), sun_e=2.6, world='#b9d6ec', world_s=0.45, exp=-0.3, glow=0.6, lit=0.10),
+    'day':     dict(sun=(38, 52, -52), sun_col=(1.0, 0.96, 0.9), sun_e=3.4, world='#9fd3f2', world_s=0.5, exp=-0.35, glow=0.6, lit=0.10),
+    'sunset':  dict(sun=(70, 35, -14), sun_col=(1.0, 0.74, 0.52), sun_e=2.6, world='#c7a9a6', world_s=0.45, exp=-0.2, glow=2.5, lit=0.30),
+    'night':   dict(sun=(-30, 40, -45), sun_col=(0.62, 0.72, 1.0), sun_e=0.28, world='#24345c', world_s=0.32, exp=0.25, glow=9.0, lit=0.55),
+}
+TP = TIMES[TIME]
+NIGHT = TIME == 'night'
 os.makedirs(OUT, exist_ok=True)
 random.seed(4)
 
@@ -36,6 +47,16 @@ def mat(name, hexcol, rough=0.85, metal=0.0, spec=0.3):
     m.diffuse_color = col
     MATS[name] = m
     return m
+def glow(name, hexcol, strength, base='#20242a'):  # 스스로 빛나는 재료 (켜진 창·가로등)
+    m = mat(name, base, 0.5)
+    b = m.node_tree.nodes.get('Principled BSDF')
+    ec = b.inputs.get('Emission Color') or b.inputs.get('Emission')
+    ec.default_value = (*lin(hexcol), 1)
+    b.inputs['Emission Strength'].default_value = strength
+    return m
+def point(name, loc, energy, col=(1.0, 0.82, 0.55), r=0.5):
+    ld = bpy.data.lights.new(name, 'POINT'); ld.energy = energy; ld.color = col; ld.shadow_soft_size = r
+    o = bpy.data.objects.new(name, ld); o.location = loc; coll.objects.link(o)
 
 def obj_from_bm(name, bm, mats, loc=(0, 0, 0)):
     me = bpy.data.meshes.new(name)
@@ -86,17 +107,17 @@ def camera_and_light():
     cam.rotation_euler = (CAM_AT - CAM_POS).to_track_quat('-Z', 'Y').to_euler()
     scene.camera = cam
     scene.view_settings.view_transform = 'Standard'
-    scene.view_settings.exposure = -0.35
+    scene.view_settings.exposure = TP['exp']
     sd = bpy.data.lights.new('sun', 'SUN')
-    sd.energy = 3.4; sd.angle = math.radians(7); sd.color = (1.0, 0.96, 0.9)
+    sd.energy = TP['sun_e']; sd.angle = math.radians(7); sd.color = TP['sun_col']
     sun = bpy.data.objects.new('sun', sd); coll.objects.link(sun)
-    sun.rotation_euler = Vector((38, 52, -52)).to_track_quat('-Z', 'Y').to_euler()  # 왼쪽 앞 위에서
+    sun.rotation_euler = Vector(TP['sun']).to_track_quat('-Z', 'Y').to_euler()  # 낮: 왼쪽 앞 위에서
     w = bpy.data.worlds.new('world'); scene.world = w
     try: w.use_nodes = True
     except Exception: pass
     bg = w.node_tree.nodes['Background']
-    bg.inputs['Color'].default_value = (*lin('#9fd3f2'), 1)
-    bg.inputs['Strength'].default_value = 0.5
+    bg.inputs['Color'].default_value = (*lin(TP['world']), 1)
+    bg.inputs['Strength'].default_value = TP['world_s']
 
 # ---------- 1. 땅·길 ----------
 def ground_and_road():
@@ -131,63 +152,152 @@ def ground_and_road():
     obj_from_bm('road', bm, [mat('asphalt', '#4d535c', 0.9), mat('line', '#f4f4f0'), mat('yellow', '#f0c23a'), mat('pave', '#e6e0d4'), mat('curb', '#cfc8bb'), mat('pave2', '#d8d0c2')])
 
 # ---------- 2. RAIM 건물 ----------
-# 사진: 달걀(타원체) 몸체에 흰 판 격자. 큰 둥근 사각형 판 사이 짙은 이음선(정육면체를 공처럼 부풀린 격자),
-# 군데군데 창 판, 꼭대기 작은 천창, 아래 어두운 유리 띠, 오른쪽 입구로 내려오는 흰 경사 지붕, 앞에 RAIM 글자
-B_C, B_R, B_CUT = Vector((0, 62, 0)), Vector((33, 22, 16.5)), 3.4
+# 사진: 둥근 달걀 몸체. 흰 큰 판(조금 부푼 둥근 사각형)마다 가는 격자(작은 판), 큰 판 사이는 짙은 가는 틈(만나는 곳이 별 모양),
+# 군데군데 구멍 뚫린 그릴 판, 아래 어두운 유리 띠, 앞쪽에 흰 물결 모양 입구 지붕
+B_C, B_R, B_CUT, B_Z = Vector((0, 62, 0)), Vector((33, 22, 19.5)), 3.6, 15.6
+PN, PM, GAP, BULGE = 4, 12, 0.0085, 0.012  # 면마다 큰 판 4x4, 판마다 12x12 칸, 틈(정육면체 좌표), 부푼 정도
+
+def panel_shader(m, k, line, base, bump):
+    """판 UV(0~1)로 가는 격자선 + 살짝 오목한 선 (렌더용)"""
+    nt = m.node_tree; N = nt.nodes; L = nt.links
+    b = N.get('Principled BSDF')
+    tc = N.new('ShaderNodeTexCoord'); sep = N.new('ShaderNodeSeparateXYZ'); L.new(tc.outputs['UV'], sep.inputs[0])
+    outs = []
+    for ax in ('X', 'Y'):
+        mul = N.new('ShaderNodeMath'); mul.operation = 'MULTIPLY'; mul.inputs[1].default_value = k
+        L.new(sep.outputs[ax], mul.inputs[0])
+        fr = N.new('ShaderNodeMath'); fr.operation = 'PINGPONG'; fr.inputs[1].default_value = 0.5
+        L.new(mul.outputs[0], fr.inputs[0])
+        lt = N.new('ShaderNodeMath'); lt.operation = 'LESS_THAN'; lt.inputs[1].default_value = 0.035
+        L.new(fr.outputs[0], lt.inputs[0]); outs.append(lt)
+    mx = N.new('ShaderNodeMath'); mx.operation = 'MAXIMUM'
+    L.new(outs[0].outputs[0], mx.inputs[0]); L.new(outs[1].outputs[0], mx.inputs[1])
+    mix = N.new('ShaderNodeMix'); mix.data_type = 'RGBA'
+    mix.inputs[6].default_value = (*lin(base), 1); mix.inputs[7].default_value = (*lin(line), 1)
+    L.new(mx.outputs[0], mix.inputs[0]); L.new(mix.outputs[2], b.inputs['Base Color'])
+    bp = N.new('ShaderNodeBump'); bp.inputs['Strength'].default_value = bump; bp.invert = True
+    L.new(mx.outputs[0], bp.inputs['Height']); L.new(bp.outputs['Normal'], b.inputs['Normal'])
+
+def cube_pt(face, u, v):
+    ax, sg = face
+    p = [0, 0, 0]; o = [i for i in range(3) if i != ax]
+    p[ax] = sg; p[o[0]] = u; p[o[1]] = v * sg
+    x, y, z = p  # 정육면체 → 공 (고르게 펴지는 식)
+    return Vector((x * math.sqrt(1 - y * y / 2 - z * z / 2 + y * y * z * z / 3),
+                   y * math.sqrt(1 - z * z / 2 - x * x / 2 + z * z * x * x / 3),
+                   z * math.sqrt(1 - x * x / 2 - y * y / 2 + x * x * y * y / 3)))
+
 def raim():
     bm = bmesh.new()
-    bmesh.ops.create_cube(bm, size=2)
-    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=3, use_grid_fill=True)
-    for v in bm.verts:
-        n = v.co.normalized()
-        v.co = Vector((n.x * B_R.x, n.y * B_R.y, n.z * B_R.z + 14.6))
-    # 아래를 자름
-    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, B_CUT), plane_no=(0, 0, 1), clear_inner=True)
-    panels = list(bm.faces)
-    res = bmesh.ops.inset_individual(bm, faces=panels, thickness=0.32, depth=-0.12, use_even_offset=True)
-    for f in res['faces']: f.material_index = 1  # 이음선
-    # 판마다 잘게 (판 안 가는 격자처럼 각진 면) + 창 판·천창
-    front = [f for f in panels if f.normal.y < -0.3 and 0.15 < f.normal.z < 0.75]
+    uvl = bm.loops.layers.uv.new('UVMap')
+    random.seed(9)
+    faces = [(a, sg) for a in range(3) for sg in (-1, 1)]
+    panels = []
+    for face in faces:
+        for pi in range(PN):
+            for pj in range(PN):
+                u0, u1 = -1 + 2 * pi / PN + GAP, -1 + 2 * (pi + 1) / PN - GAP
+                v0, v1 = -1 + 2 * pj / PN + GAP, -1 + 2 * (pj + 1) / PN - GAP
+                grid = []
+                for i in range(PM + 1):
+                    row = []
+                    for j in range(PM + 1):
+                        a, b = i / PM, j / PM
+                        n = cube_pt(face, u0 + (u1 - u0) * a, v0 + (v1 - v0) * b)
+                        n *= 1 + BULGE * (math.sin(math.pi * a) * math.sin(math.pi * b)) ** 0.5
+                        v = bm.verts.new((n.x * B_R.x, n.y * B_R.y, n.z * B_R.z + B_Z))
+                        row.append((v, a, b))
+                    grid.append(row)
+                fs = []
+                for i in range(PM):
+                    for j in range(PM):
+                        q = [grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]]
+                        try: f = bm.faces.new([x[0] for x in q])
+                        except ValueError: continue
+                        f.smooth = True
+                        for lp, (_, a, b) in zip(f.loops, q): lp[uvl].uv = (a, b)
+                        fs.append(f)
+                panels.append(fs)
+    bm.normal_update()
+    # 바깥을 향하게 (면 방향 맞추기)
+    for f in bm.faces:
+        if f.normal.dot(f.calc_center_median() - Vector((0, 0, B_Z))) < 0: f.normal_flip()
+    # 그릴 판: 앞쪽 중간 높이에서 몇 개 (사진의 구멍 뚫린 판), 꼭대기 천창
+    def ctr(fs): return sum((f.calc_center_median() for f in fs), Vector()) / len(fs)
+    front = [p for p in panels if ctr(p).y < -B_R.y * 0.5 and B_Z - 4 < ctr(p).z < B_Z + 12]
     random.shuffle(front)
-    wins = set(front[:5])
-    top = max(panels, key=lambda f: f.calc_center_median().z)
-    for f in panels:
-        f.material_index = 2 if f in wins else 3 if f is top else 0
-    bmesh.ops.subdivide_edges(bm, edges=list({e for f in panels for e in f.edges}), cuts=3, use_grid_fill=True)
-    # 판 안 가는 격자선 (사진의 작은 판들)
-    small = [f for f in bm.faces if f.material_index in (0, 2)]
-    res = bmesh.ops.inset_individual(bm, faces=small, thickness=0.07, depth=-0.015)
-    for f in res['faces']: f.material_index = 4 if f.material_index == 0 else 5
-    o = obj_from_bm('raim_shell', bm, [mat('raim_white', '#f4f5f3', 0.7), mat('raim_seam', '#59616a', 0.6), mat('raim_win', '#7f97a8', 0.3, 0.1), mat('raim_dark', '#2c333b'), mat('raim_line', '#cdd2d5', 0.7), mat('raim_winline', '#e8ecee', 0.6)], B_C)
-    # 아래 유리 띠 + 입구
+    for p in front[:4]:
+        for f in p:
+            uv = [lp[uvl].uv for lp in f.loops]
+            cu, cv = sum(x[0] for x in uv) / 4, sum(x[1] for x in uv) / 4
+            if 0.25 < cu < 0.75 and 0.3 < cv < 0.7: f.material_index = 1
+    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, B_CUT), plane_no=(0, 0, 1), clear_inner=True)
+    white = mat('raim_white', '#f5f6f4', 0.55); panel_shader(white, 6, '#d3d8dc', '#f5f6f4', 0.25)
+    grille = mat('raim_grille', '#eef1f2', 0.6); panel_shader(grille, 26, '#c3cacf', '#eef1f2', 0.15)
+    obj_from_bm('raim_shell', bm, [white, grille], B_C)
+    # 안쪽 짙은 껍질 (큰 판 사이 틈으로 보임 = 이음선)
     bm = bmesh.new()
-    seg = 40
-    rx, ry = B_R.x * 0.82, B_R.y * 0.8
-    res = bmesh.ops.create_circle(bm, cap_ends=True, segments=seg, radius=1)
+    bmesh.ops.create_uvsphere(bm, u_segments=64, v_segments=32, radius=1)
+    for v in bm.verts: v.co = Vector((v.co.x * B_R.x * 0.993, v.co.y * B_R.y * 0.993, v.co.z * B_R.z * 0.993 + B_Z))
+    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, B_CUT), plane_no=(0, 0, 1), clear_inner=True)
+    for f in bm.faces: f.smooth = True
+    obj_from_bm('raim_seams', bm, [mat('raim_seam', '#7d878f', 0.5)], B_C)
+    # 아래 유리 띠
+    bm = bmesh.new()
+    rx, ry = B_R.x * 0.8, B_R.y * 0.78
+    res = bmesh.ops.create_circle(bm, cap_ends=True, segments=48, radius=1)
     for v in res['verts']: v.co = Vector((v.co.x * rx, v.co.y * ry, 0))
     ext = bmesh.ops.extrude_face_region(bm, geom=bm.faces[:])
-    for v in [e for e in ext['geom'] if isinstance(e, bmesh.types.BMVert)]: v.co.z = B_CUT + 0.6
+    for v in [e for e in ext['geom'] if isinstance(e, bmesh.types.BMVert)]: v.co.z = B_CUT + 0.8
     for f in bm.faces: f.material_index = 0
-    # 오른쪽 입구: 흰 경사 지붕(날개)과 그 아래 어두운 입구
-    wing = box(bm, (B_R.x * 0.78, -4, 4.2), (20, 12, 0.9), 1)
-    th = math.radians(-17)
-    for v in wing:
-        p = v.co - Vector((B_R.x * 0.78 - 10, -4, 4.2))
-        v.co = Vector((B_R.x * 0.78 - 10 + p.x * math.cos(th) - p.z * math.sin(th), p.y - 4, 4.2 + p.x * math.sin(th) + p.z * math.cos(th)))
-    box(bm, (B_R.x * 0.72, -6, 1.6), (9, 6, 3.2), 0)
-    for side in (-1, 1):  # 날개 옆 흰 벽
-        box(bm, (B_R.x * 0.86, -4 + side * 5.6, 2.6), (14, 0.7, 5.2 - (side > 0) * 1.2), 1)
-    obj_from_bm('raim_base', bm, [mat('glass_dark', '#26303a', 0.15, 0.2, 0.6), mat('raim_white', '#f2f3f1')], B_C)
-    # RAIM 글자 + 낮은 화단
-    td = bpy.data.curves.new('raim_text', 'FONT')
-    td.body = 'RAIM'; td.size = 6.5; td.extrude = 0.55; td.bevel_depth = 0.06; td.align_x = 'CENTER'
-    td.space_character = 1.08
-    t = bpy.data.objects.new('raim_text', td); coll.objects.link(t)
-    t.location = (-6, B_C.y - B_R.y - 9, 1.3); t.rotation_euler = (math.radians(90), 0, 0)
-    td.materials.append(mat('sign_white', '#fbfbfa', 0.4))
+    obj_from_bm('raim_base', bm, [glow('glass_lit', '#ffd99a', TP['glow'] * 0.12, '#28323c') if TIME != 'day' and TIME != 'morning' else mat('glass_dark', '#28323c', 0.15, 0.2, 0.6)], B_C)
+    if NIGHT:  # 건물을 아래에서 비추는 조명
+        for k in range(10):
+            a = math.pi * (1.1 + 0.8 * k / 9)
+            point(f'uplight{k}', (B_C.x + math.cos(a) * B_R.x * 1.15, B_C.y + math.sin(a) * B_R.y * 1.15, 0.4), 450, (0.85, 0.92, 1.0), 2.5)
+    # 앞 흰 물결 입구 지붕: 왼쪽은 땅에서 시작해 올라갔다가 오른쪽으로 길게 내려옴, 가운데 아래가 입구
     bm = bmesh.new()
-    box(bm, (-6, B_C.y - B_R.y - 8.5, 0.6), (30, 3, 1.2), 0)
-    for i in range(9): blob(bm, (-19 + i * 3.2, B_C.y - B_R.y - 8.2, 1.6), 1.3, 1, jit=0.25, sq=(1, 0.8, 0.7))
+    x0, x1, xa, H, th = -12.0, 42.0, 6.0, 7.6, 1.3
+    yf = -ry - 4.0; D = 7.5
+    def zf(x):  # 앞 가장자리 높이 (아치)
+        t = (x - x0) / (xa - x0) if x < xa else 1 - (x - xa) / (x1 - xa)
+        t = max(0.0, min(1.0, t))
+        return H * (math.sin(t * math.pi / 2) ** (0.9 if x < xa else 1.5))
+    def zb(x):  # 뒤 가장자리 (건물 쪽으로 올라감: 지붕 면이 보는 쪽으로 기울어 넓게 보임)
+        z = zf(x)
+        return z + 5.5 * (z / H) ** 0.6
+    K = 72
+    tf, tb, bf = [], [], []
+    for i in range(K + 1):
+        x = x0 + (x1 - x0) * i / K
+        tf.append(bm.verts.new((x, yf, zf(x)))); tb.append(bm.verts.new((x, yf + D, zb(x))))
+        bf.append(bm.verts.new((x, yf + 0.4, max(0.0, zf(x) - th))))
+    for i in range(K):
+        for q in ((tf[i], tf[i + 1], tb[i + 1], tb[i]), (bf[i], bf[i + 1], tf[i + 1], tf[i])):
+            f = bm.faces.new(q); f.smooth = True; f.material_index = 0
+    # 아치 아래 입구 유리벽 (조금 들어간 자리)
+    gw = []
+    for i in range(K + 1):
+        x = x0 + (x1 - x0) * i / K
+        z = max(0.0, zf(x) - th - 0.1)
+        gw.append((bm.verts.new((x, yf + 2.5, 0)), bm.verts.new((x, yf + 2.5, z))))
+    for i in range(K):
+        if gw[i][1].co.z < 0.3 and gw[i + 1][1].co.z < 0.3: continue
+        f = bm.faces.new((gw[i][0], gw[i + 1][0], gw[i + 1][1], gw[i][1])); f.material_index = 1
+    obj_from_bm('raim_entrance', bm, [mat('canopy', '#f4f4f1', 0.6), glow('glass_lit', '#ffd99a', TP['glow'] * 0.12, '#28323c') if TIME in ('sunset', 'night') else mat('glass_dark', '#28323c')], B_C)
+    # RAIM 글자 (굵게: Pretendard ExtraBold) + 낮은 화단
+    td = bpy.data.curves.new('raim_text', 'FONT')
+    try: td.font = bpy.data.fonts.load(FONT_BOLD)
+    except Exception: td.offset = 0.12
+    td.body = 'RAIM'; td.size = 6.8; td.extrude = 0.7; td.bevel_depth = 0.05; td.align_x = 'CENTER'
+    td.space_character = 1.05
+    t = bpy.data.objects.new('raim_text', td); coll.objects.link(t)
+    TX = -24
+    t.location = (TX, B_C.y - B_R.y - 9.5, 1.3); t.rotation_euler = (math.radians(90), 0, 0)
+    td.materials.append(glow('sign_lit', '#fff6e6', 2.2, '#fbfbfa') if NIGHT else mat('sign_white', '#fbfbfa', 0.4))
+    bm = bmesh.new()
+    box(bm, (TX, B_C.y - B_R.y - 9, 0.6), (26, 3, 1.2), 0)
+    for i in range(8): blob(bm, (TX - 11 + i * 3.2, B_C.y - B_R.y - 8.7, 1.6), 1.3, 1, jit=0.25, sq=(1, 0.8, 0.7))
     obj_from_bm('raim_planter', bm, [mat('stone', '#bdb7ab'), mat('hedge', '#4f8f4a')])
 
 # ---------- 3. 산 ----------
@@ -279,7 +389,7 @@ def props():
     for k in range(48):  # 건물 앞 화단 띠
         a = math.pi * (1.08 + 0.84 * k / 47)
         x, y = B_C.x + math.cos(a) * B_R.x * 0.98, B_C.y + math.sin(a) * B_R.y * 0.98
-        if x > B_R.x * 0.5: continue  # 입구 쪽 비움
+        if x > -12: continue  # 입구 지붕 쪽 비움
         blob(bm, (x, y, 0.6), random.uniform(0.9, 1.4), random.randrange(2), jit=0.25, sq=(1.1, 1, 0.7))
         if random.random() < 0.5: blob(bm, (x, y - 0.6, 1.3), 0.35, 2 + random.randrange(3), sub=1, jit=0.1)
     obj_from_bm('flowers', bm, [mat('bush3', '#4c9447'), mat('bush4', '#63a850'), mat('fl_pink', '#f29bb5', 0.6), mat('fl_yellow', '#f6d55c', 0.6), mat('fl_white', '#f7f4ee', 0.6)])
@@ -289,15 +399,25 @@ def props():
         box(bm, (x, 11.2, 3.5), (0.35, 0.35, 7), 0)
         box(bm, (x, 10.3, 7), (0.3, 2.2, 0.3), 0)
         blob(bm, (x, 9.3, 6.7), 0.45, 1, sub=1, jit=0)
-    obj_from_bm('lamps', bm, [mat('pole', '#6d7a88'), mat('lamp', '#fff1b8', 0.3)])
+    obj_from_bm('lamps', bm, [mat('pole', '#6d7a88'), glow('lamp_on', '#ffe2a0', 12, '#fff1b8') if TIME in ('sunset', 'night') else mat('lamp', '#fff1b8', 0.3)])
+    if NIGHT:
+        for x in range(-140, 141, 28): point(f'lamp{x}', (x, 9.3, 6.2), 900)
     # 아파트 (사진처럼 흰 고층 판상형): 양옆 뒤
     bm = bmesh.new()
+    wr = random.Random(7)  # 창마다 같은 순서 → 낮에 켜진 창은 밤에도 켜짐 (밤엔 더 많이)
     for (x, y, w, h) in [(70, 150, 16, 30), (92, 172, 16, 34), (-108, 190, 16, 26), (118, 196, 16, 28)]:
         box(bm, (x, y, h / 2), (w, 10, h), 0)
+        nc = 6
         for k in range(1, int(h / 3.2)):
-            box(bm, (x, y - 5.1, k * 3.2), (w - 1.6, 0.5, 0.9), 1)  # 창 띠
+            box(bm, (x, y - 5.25, k * 3.2 - 0.85), (w - 0.8, 0.5, 0.35), 2)  # 층 사이 띠(발코니)
+            for c in range(nc):
+                cx = x - w / 2 + (c + 0.5) * w / nc
+                on = wr.random() < TP['lit']
+                box(bm, (cx, y - 5.08, k * 3.2), (w / nc - 0.7, 0.3, 1.5), 3 if on else 1)
         box(bm, (x, y, h + 1.5), (w * 0.4, 6, 3), 2)
-    obj_from_bm('apartments', bm, [mat('apt', '#e2e0d8', 0.8), mat('apt_win', '#8697a6', 0.4), mat('apt_roof', '#cfcac0')])
+    lit_col = '#ffd27a'
+    obj_from_bm('apartments', bm, [mat('apt', '#e2e0d8', 0.8), mat('apt_win', '#7f90a0', 0.3),
+                                   mat('apt_roof', '#cfcac0'), glow('apt_lit', lit_col, max(1.2, TP['glow']), '#ffe6b0')])
 
 # ---------- 렌더 ----------
 def render(path, w=1600, h=900, samples=48):
