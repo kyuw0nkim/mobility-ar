@@ -67,6 +67,20 @@ try {
   ok(ms.cars.length === 3 && ms.cars.every((c) => c.sample) && !ms.note, `처음: 예시 차 ${ms.cars.length}대, 안내 없음`);
   await wait(1500);
   await mon.screenshot({ path: shot('monitor-empty') });
+  // 숨은 기능: 오른쪽 아파트 3번 터치 → 직원 → 말풍선 → 크레딧 → 화면 누르면 닫히고 돌아감
+  await mon.waitForFunction(() => window.__raimShow.state().egg.loaded, null, { timeout: 10000 });
+  const er = (await mon.evaluate(() => window.__raimShow.state().egg)).rect;
+  for (let i = 0; i < 3; i++) { await mon.mouse.click((er.x0 + er.x1) / 2, (er.y0 + er.y1) / 2); await wait(120); }
+  ok(await mon.evaluate(() => window.__raimShow.state().egg.state === 'walkIn'), '아파트 3번 터치 → 직원이 걸어 나옴');
+  await mon.waitForFunction(() => window.__raimShow.state().egg.state === 'bubble', null, { timeout: 10000 });
+  ok(await mon.evaluate(() => !document.getElementById('eggBubble').hidden), '말풍선 "만든 사람들을 만나보세요!"');
+  await mon.waitForFunction(() => window.__raimShow.state().egg.state === 'credits', null, { timeout: 10000 });
+  await wait(2000);
+  ok(await mon.evaluate(() => document.querySelectorAll('#creditsRoll h2, #creditsRoll h3, #creditsRoll p').length >= 4 && !!document.querySelector('#creditsRoll h3')), '크레딧: credits.txt에서 제목·역할·이름');
+  await mon.screenshot({ path: shot('monitor-credits') });
+  await mon.mouse.click(800, 450);
+  await mon.waitForFunction(() => window.__raimShow.state().egg.state === 'idle', null, { timeout: 15000 });
+  ok(await mon.evaluate(() => document.getElementById('credits').hidden), '화면 누르면 크레딧 닫히고 직원이 돌아감');
 
   // 2) 태블릿
   const tab = await browser.newPage({ viewport: { width: 1280, height: 800 } });

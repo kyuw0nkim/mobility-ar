@@ -89,6 +89,15 @@ WebXR·ARCore 없이 일반 카메라(getUserMedia)로 동작하므로 갤럭시
 **모니터 띄우기:** 모니터에 연결한 PC의 Chrome에서 `https://mobility-ar.vercel.app/show.html` → 화면을 한 번 클릭하면 전체 화면.
 화면이 꺼지지 않게 해 두지만, PC의 절전 설정도 꺼 두세요. 인터넷이 잠깐 끊겨도 달리던 차는 계속 달려요.
 
+**배경·하늘:** 배경(RAIM 과학관·산·아파트)은 Blender로 미리 렌더한 그림이고, 차만 three.js로 그 위를 달려요(카메라를 똑같이 맞춰 차가 길 위에 붙고, 앞 나무 뒤로 지나감).
+아침·낮·노을·밤 네 장을 시간에 따라 천천히 바꿔 끼우고 차에 비치는 빛·그림자·밤 가로등도 같이 바뀌어요. 주소 뒤에 붙여 고르기:
+`?sky=cycle`(기본: 약 9분에 한 바퀴, `&cycle=20`처럼 분 단위로 바꿈) · `?sky=real`(지금 시각) · `?sky=day`(낮 고정, `morning`·`sunset`·`night`도 됨).
+배경을 고쳐 다시 만들 때: `pip install bpy pillow numpy` → `sh dev/tools/blender/render_all.sh`(dev/assets-parade/에 그림이 생김, 네 장에 10분쯤) → 빌드.
+
+**숨은 기능(크레딧):** 모니터 오른쪽 **아파트를 빠르게 3번 터치**하면 과학관 꼬마 로봇이 걸어 나와 손을 흔들고 "만든 사람들을 만나보세요!" → 크레딧이 올라가요. 화면을 누르면 닫혀요.
+크레딧 글 고치기: GitHub에서 **`parade/credits.txt`**를 열고 연필(✏) → 고치고 [Commit changes] → 1~2분 뒤 반영(빌드 필요 없음).
+`#` 큰 제목, `##` 역할, 나머지 줄은 이름, `//`로 시작하는 줄은 설명(화면에 안 나옴). 로봇 모델은 `dev/tools/blender/staff.py`로 만들어요. 말풍선 글씨(나눔손글씨 부장님 눈치체)는 말풍선 글자만 잘라 넣은 작은 파일이라, 말풍선 문구를 바꾸면 `pip install fonttools brotli` 후 `pyftsubset 나눔손글씨_부장님_눈치체.ttf --text="새 문구" --flavor=woff2 --output-file=dev/assets-parade/bubble-font.woff2`로 다시 만들어요.
+
 **관리자(지우기):** 모니터 오른쪽 아래 흐린 **⚙** → 암호 **4300** → 올라온 차 목록(도안 사진·올린 시각). 장난 글씨 등은 **[지우기]**,
 전시가 끝나면 **[모두 지우기]**. 지우면 모니터와 집에서 보기에서 바로 사라져요. 2분 동안 안 쓰면 닫혀요.
 (암호를 바꾸려면 Vercel 환경 변수 `SHOW_ADMIN_PIN`)

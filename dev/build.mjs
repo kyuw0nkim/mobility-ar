@@ -55,6 +55,12 @@ for (const [entry, page, out] of [['src/show.js', 'src/show.html', 'dist/show.ht
   writeFileSync(out, html);
   console.log(out, (html.length / 1024).toFixed(0) + ' KB');
 }
+// 퍼레이드 배경 그림 (tools/blender/render_all.sh가 만듦): dist/parade/. 태블릿 앱이 미리 받아 두지 않게 assets와 따로
+mkdirSync('dist/parade', { recursive: true });
+const PARADE = readdirSync('assets-parade').filter((f) => /\.(webp|glb|woff2)$/.test(f));
+for (const f of PARADE) copyFileSync(`assets-parade/${f}`, `dist/parade/${f}`);
+// 크레딧 글은 사이트 맨 위 parade/credits.txt가 원본 (GitHub에서 바로 고치는 파일): 시험 서버용으로 dist에 복사만
+copyFileSync('../parade/credits.txt', 'dist/parade/credits.txt');
 // 서버 함수 (Vercel: 저장소 맨 위 api/show.js). 시험 서버(tools/serve.mjs)는 dev/api/show.cjs를 바로 씀
 mkdirSync('dist/api', { recursive: true });
 copyFileSync('api/show.cjs', 'dist/api/show.js');
@@ -102,5 +108,7 @@ if (process.argv.includes('--publish')) {
   copyFileSync('dist/api/show.js', '../api/show.js');
   mkdirSync('../assets', { recursive: true });
   for (const [, name] of ASSETS) copyFileSync(`dist/assets/${name}`, `../assets/${name}`);
-  console.log('../index.html(AR), ../marker.html(마커), ../show.html(퍼레이드), ../car.html(집에서 보기), ../api/show.js, ../assets/ 갱신');
+  mkdirSync('../parade', { recursive: true });
+  for (const f of PARADE) copyFileSync(`dist/parade/${f}`, `../parade/${f}`);
+  console.log('../index.html(AR), ../marker.html(마커), ../show.html(퍼레이드), ../car.html(집에서 보기), ../api/show.js, ../assets/, ../parade/ 갱신');
 }
