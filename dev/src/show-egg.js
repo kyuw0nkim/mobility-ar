@@ -1,0 +1,158 @@
+// 퍼레이드 숨은 기능: 오른쪽 아파트를 3번 터치하면 과학관 직원이 걸어 나와 손을 흔들고
+// '만든 사람들을 만나보세요!' 말풍선 → 크레딧이 아래에서 위로 올라감 → 끝나면(또는 화면을 터치하면) 손 흔들며 돌아감
+//  - 직원 모델: parade/staff.glb (tools/blender/staff.py). 관절(body·head·armR·forearmR·armL·forearmL·legR·legL)을 여기서 직접 움직임
+//  - 크레딧 글: parade/credits.txt (사이트 맨 위 parade/ 폴더. GitHub에서 이 파일만 고치면 바로 바뀜)
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+
+const DIR = 'parade/';
+// 오른쪽 아파트들 (parade_bg.py props()와 같은 자리: 가운데 x·y, 폭, 높이; 깊이 10, 옥상 +3)
+const APTS = [[70, 150, 16, 30], [92, 172, 16, 34], [118, 196, 16, 28]];
+const TAPS = 3, TAP_MS = 1500, PAD = 24;
+const WALK_V = 6.5, SIDEWALK_Y = 10.6, SIDEWALK_Z = 0.5, SIZE = 1.55; // 디오라마처럼 크게 (멀리서도 잘 보이게)
+const D2R = Math.PI / 180;
+
+// 크레딧 글: '# 큰 제목', '## 소제목', 빈 줄 = 띄우기, '//'로 시작하면 설명(안 보임), 나머지 = 이름 한 줄
+export function parseCredits(text) {
+  const out = [];
+  for (const raw of String(text).replace(/\r/g, '').split('\n')) {
+    const s = raw.trim();
+    if (s.startsWith('//')) continue;
+    if (!s) { if (out.length && out[out.length - 1].t !== 'gap') out.push({ t: 'gap' }); continue; }
+    if (s.startsWith('## ')) out.push({ t: 'h', s: s.slice(3).trim() });
+    else if (s.startsWith('# ')) out.push({ t: 'title', s: s.slice(2).trim() });
+    else out.push({ t: 'name', s });
+  }
+  while (out.length && out[out.length - 1].t === 'gap') out.pop();
+  return out;
+}
+const FALLBACK = '# 만든 사람들\n우리가 만든 차 퍼레이드';
+
+export function makeEgg({ scene, camera, canvas, viewHalf, busy }) {
+  const $ = (id) => document.getElementById(id);
+  // ---------- 직원 ----------
+  const holder = new THREE.Group(); // z 위 좌표로 바꾸는 겹 (glTF는 y가 위)
+  holder.visible = false;
+  holder.scale.setScalar(SIZE);
+  scene.add(holder);
+  let J = null; // 관절
+  new GLTFLoader().load(`${DIR}staff.glb`, (g) => {
+    const m = g.scene;
+    m.rotation.x = Math.PI / 2; // glTF(y 위) → 장면(z 위)
+    m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+    holder.add(m);
+    J = {};
+    for (const n of ['body', 'head', 'armR', 'forearmR', 'armL', 'forearmL', 'legR', 'legL']) J[n] = m.getObjectByName(n);
+  }, undefined, () => { J = null; });
+
+  // Blender 축 → glTF 축: Blender y축(앞뒤) 둘레 회전 = glTF z축 둘레 -θ, Blender x축 = x축
+  function pose({ walk = 0, phase = 0, raise = 0, wave = 0, t = 0 }) {
+    if (!J) return;
+    const sw = Math.sin(phase) * 28 * D2R * walk;
+    J.legR.rotation.x = sw; J.legL.rotation.x = -sw;
+    J.armR.rotation.set(-sw * 0.8, 0, -(150 * raise) * D2R);
+    J.armL.rotation.set(sw * 0.8, 0, 8 * D2R * raise);
+    J.forearmR.rotation.set(0, 0, (25 - 30 * Math.sin(t * 7)) * D2R * wave);
+    J.forearmL.rotation.set(0, 0, 0);
+    J.head.rotation.set(0, 0, 6 * D2R * wave * Math.sin(t * 2));
+    J.body.position.y = J.body.userData.y0 ?? (J.body.userData.y0 = J.body.position.y);
+    J.body.position.y = J.body.userData.y0 + Math.abs(Math.sin(phase)) * 0.12 * walk;
+  }
+
+  // ---------- 아파트 터치 자리 (화면 좌표) ----------
+  let rect = null;
+  const v = new THREE.Vector3();
+  function measure() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    camera.updateMatrixWorld();
+    for (const [x, y, bw, bh] of APTS) for (const dx of [-0.5, 0.5]) for (const dy of [-5, 5]) for (const z of [0, bh + 3]) {
+      v.set(x + dx * bw, y + dy, z).project(camera);
+      const sx = (v.x + 1) / 2 * w, sy = (1 - v.y) / 2 * h;
+      x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
+    }
+    rect = { x0: x0 - PAD, y0: y0 - PAD, x1: x1 + PAD, y1: y1 + PAD };
+  }
+  const taps = [];
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!rect || state !== 'idle') return;
+    const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (x < rect.x0 || x > rect.x1 || y < rect.y0 || y > rect.y1) { taps.length = 0; return; }
+    const now = performance.now();
+    taps.push(now);
+    while (taps.length && now - taps[0] > TAP_MS) taps.shift();
+    if (taps.length >= TAPS) { taps.length = 0; start(); }
+  });
+
+  // ---------- 순서 ----------
+  let state = 'idle', t = 0, x = 0, xT = 0, face = 0, credits = null, rollAnim = null, openedAt = 0;
+  const bubble = $('eggBubble'), overlay = $('credits'), roll = $('creditsRoll');
+  function start() {
+    if (state !== 'idle' || !J || busy()) return false;
+    xT = viewHalf() * 0.66; x = xT + 22;
+    state = 'walkIn'; t = 0;
+    holder.visible = true;
+    fetch(`${DIR}credits.txt`, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : FALLBACK)).catch(() => FALLBACK).then((s) => { credits = parseCredits(s); });
+    return true;
+  }
+  function showCredits() {
+    roll.innerHTML = '';
+    for (const it of credits && credits.length ? credits : parseCredits(FALLBACK)) {
+      const el = document.createElement(it.t === 'title' ? 'h2' : it.t === 'h' ? 'h3' : 'p');
+      if (it.t === 'gap') el.className = 'gap'; else el.textContent = it.s;
+      roll.appendChild(el);
+    }
+    overlay.hidden = false; openedAt = performance.now();
+    requestAnimationFrame(() => overlay.classList.add('on'));
+    const H = overlay.clientHeight, h = roll.offsetHeight;
+    const ms = Math.max(12000, ((H + h) / 70) * 1000); // 1초에 70px
+    rollAnim = roll.animate([{ transform: `translateY(${H}px)` }, { transform: `translateY(${-h}px)` }], { duration: ms, easing: 'linear', fill: 'forwards' });
+    rollAnim.onfinish = closeCredits;
+  }
+  function closeCredits() {
+    if (state !== 'credits') return;
+    if (rollAnim) { rollAnim.onfinish = null; rollAnim.cancel(); rollAnim = null; }
+    overlay.classList.remove('on');
+    setTimeout(() => { if (state !== 'credits' && state !== 'bubble') overlay.hidden = true; }, 600);
+    state = 'bye'; t = 0;
+  }
+  overlay.addEventListener('pointerdown', () => { if (performance.now() - openedAt > 1200) closeCredits(); });
+
+  function update(dt) {
+    if (state === 'idle') return;
+    t += dt;
+    let walk = 0, raise = 0, wave = 0;
+    if (state === 'walkIn') {
+      x -= WALK_V * dt; walk = 1; face = -90;
+      if (x <= xT) { x = xT; state = 'turn'; t = 0; }
+    } else if (state === 'turn') {
+      face = -90 + 90 * Math.min(1, t / 0.4); raise = Math.max(0, (t - 0.2) / 0.4);
+      if (t > 0.6) { state = 'bubble'; t = 0; bubble.hidden = false; requestAnimationFrame(() => bubble.classList.add('on')); }
+    } else if (state === 'bubble') {
+      face = 0; raise = 1; wave = 1;
+      if (t > 3.2) { bubble.classList.remove('on'); setTimeout(() => { bubble.hidden = true; }, 300); state = 'credits'; t = 0; showCredits(); }
+    } else if (state === 'credits') {
+      face = 0; raise = 1; wave = 0.6;
+    } else if (state === 'bye') {
+      face = 0; raise = 1; wave = 1;
+      if (t > 1.4) { state = 'walkOut'; t = 0; }
+    } else if (state === 'walkOut') {
+      raise = Math.max(0, 1 - t / 0.4); face = 90 * Math.min(1, t / 0.4); walk = t > 0.3 ? 1 : 0;
+      if (t > 0.3) x += WALK_V * dt;
+      if (x > xT + 26) { state = 'idle'; holder.visible = false; return; }
+    }
+    holder.position.set(x, SIDEWALK_Y, SIDEWALK_Z);
+    holder.rotation.z = face * D2R;
+    pose({ walk, phase: x * 0.9, raise: Math.min(1, raise), wave, t });
+    if (!bubble.hidden) { // 말풍선: 머리 위
+      v.set(x, SIDEWALK_Y, SIDEWALK_Z + 7.6 * SIZE).project(camera);
+      bubble.style.left = `${(v.x + 1) / 2 * canvas.clientWidth}px`;
+      bubble.style.top = `${(1 - v.y) / 2 * canvas.clientHeight}px`;
+    }
+  }
+  return {
+    update, resize: measure, start,
+    active: () => state !== 'idle',
+    state: () => ({ state, rect, credits: credits ? credits.length : 0, loaded: !!J }),
+  };
+}

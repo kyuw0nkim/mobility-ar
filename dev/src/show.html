@@ -45,6 +45,21 @@
   .confetti { position: fixed; top: -20px; width: 12px; height: 18px; z-index: 5; border-radius: 3px; animation: fall linear forwards; pointer-events: none; }
   @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
 
+  /* 숨은 기능: 직원 말풍선 + 크레딧 */
+  .egg-bubble { position: fixed; z-index: 4; transform: translate(-50%, -100%) scale(.6); opacity: 0; transition: transform .35s cubic-bezier(.2,1.4,.4,1), opacity .25s; pointer-events: none;
+    background: #fff; color: #0b3a6e; font-weight: 850; font-size: clamp(1.1rem, 1.9vw, 2rem); letter-spacing: -0.02em; white-space: nowrap; padding: .6em 1.1em; border-radius: 1.2em; box-shadow: 0 10px 30px rgba(0,40,80,.25); }
+  .egg-bubble::after { content: ""; position: absolute; left: 50%; bottom: -14px; margin-left: -12px; border: 12px solid transparent; border-top-color: #fff; border-bottom: 0; }
+  .egg-bubble.on { transform: translate(-50%, calc(-100% - 18px)) scale(1); opacity: 1; }
+  .credits { position: fixed; inset: 0; z-index: 7; background: rgba(6,18,36,.8); opacity: 0; transition: opacity .6s; overflow: hidden; }
+  .credits.on { opacity: 1; }
+  .credits .roll { position: absolute; left: 0; right: 0; top: 0; display: flex; flex-direction: column; align-items: center; text-align: center; color: #fff; padding: 0 6vw; will-change: transform; }
+    .credits h2, .credits p { color: #fff; }
+  .credits h2 { font-size: clamp(2rem, 4.2vw, 4.6rem); font-weight: 900; letter-spacing: -0.03em; margin: 0 0 .5em; }
+  .credits h3 { font-size: clamp(1rem, 1.6vw, 1.7rem); font-weight: 700; color: #9fd3f2; margin: 1.6em 0 .5em; letter-spacing: .04em; }
+  .credits p { font-size: clamp(1.3rem, 2.3vw, 2.5rem); font-weight: 750; margin: .15em 0; }
+  .credits .gap { height: 1.6em; margin: 0; }
+  .credits .hint { position: absolute; right: 2vw; bottom: 2vh; color: rgba(255,255,255,.55); font-size: clamp(.8rem, 1vw, 1rem); }
+
   /* 관리자 */
   .gear { position: fixed; right: 1.2vw; bottom: 1.6vh; z-index: 6; width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(255,255,255,.35); color: rgba(0,40,80,.45); display: grid; place-items: center; }
   .gear:hover { background: rgba(255,255,255,.8); color: #0b3a6e; }
@@ -80,6 +95,8 @@
   <div class="txt"><span class="kick">새 차가 도착했어요!</span><div class="who" id="arriveWho"></div></div>
   <div class="qrbox"><div class="qr" id="arriveQr"></div><span>집에서 보기<br>(휴대폰 카메라로)</span></div>
 </section>
+<div class="egg-bubble" id="eggBubble" hidden>만든 사람들을 만나보세요!</div>
+<div class="credits" id="credits" hidden><div class="roll" id="creditsRoll"></div><span class="hint">화면을 누르면 닫혀요</span></div>
 <button class="gear" id="gear" aria-label="관리자" title="관리자"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button>
 <div class="modal" id="pinModal" hidden>
   <div class="panel glass solid">

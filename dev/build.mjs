@@ -57,8 +57,10 @@ for (const [entry, page, out] of [['src/show.js', 'src/show.html', 'dist/show.ht
 }
 // 퍼레이드 배경 그림 (tools/blender/render_all.sh가 만듦): dist/parade/. 태블릿 앱이 미리 받아 두지 않게 assets와 따로
 mkdirSync('dist/parade', { recursive: true });
-const PARADE = readdirSync('assets-parade').filter((f) => f.endsWith('.webp'));
+const PARADE = readdirSync('assets-parade').filter((f) => /\.(webp|glb)$/.test(f));
 for (const f of PARADE) copyFileSync(`assets-parade/${f}`, `dist/parade/${f}`);
+// 크레딧 글은 사이트 맨 위 parade/credits.txt가 원본 (GitHub에서 바로 고치는 파일): 시험 서버용으로 dist에 복사만
+copyFileSync('../parade/credits.txt', 'dist/parade/credits.txt');
 // 서버 함수 (Vercel: 저장소 맨 위 api/show.js). 시험 서버(tools/serve.mjs)는 dev/api/show.cjs를 바로 씀
 mkdirSync('dist/api', { recursive: true });
 copyFileSync('api/show.cjs', 'dist/api/show.js');

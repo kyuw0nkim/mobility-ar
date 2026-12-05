@@ -13,6 +13,7 @@ import { disposeObject } from './scene.js';
 import { listCars, paintFromServer, carPageUrl, qrSvg, adminCall, API } from './show-client.js';
 import { carSnapshot } from './car-snapshot.js';
 import { makeBackdrop, makeClock, CAM } from './show-backdrop.js';
+import { makeEgg } from './show-egg.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -57,6 +58,7 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   backdrop.resize(w, h); // 화각도 여기서 맞춤
+  if (egg) egg.resize();
   // 차도(y≈0)에서 보이는 폭의 절반
   const dist = Math.hypot(camera.position.y - 0, camera.position.z); // 차도 가운데까지 거리 (대략)
   viewHalf = dist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
@@ -238,6 +240,7 @@ async function nextArrival() {
     const painted = await paintFromServer(m);
     // 앞 차로 왼쪽 화면 밖으로 넣음: 들어오는 자리 앞(GAP_MIN)·뒤(4)가 빌 때까지 기다림 (화면 밖)
     for (let t0 = performance.now(); !entranceClear() && performance.now() - t0 < 20000;) await new Promise((r) => setTimeout(r, 100));
+    while (egg.active()) await new Promise((r) => setTimeout(r, 300)); // 크레딧 보는 동안은 도착 알림을 미룸
     if (!lastList || !lastList.cars.some((c) => c.id === m.id)) throw new Error('지워짐');
     addCar({ id: m.id, t: m.t, painted, s: 0, isNew: true });
     trim();
@@ -348,14 +351,17 @@ keepAwake();
 document.addEventListener('visibilitychange', keepAwake);
 canvas.addEventListener('click', () => { if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); });
 
+// 숨은 기능: 오른쪽 아파트 3번 터치 → 직원이 나와 손 흔들고 크레딧
+const egg = makeEgg({ scene, camera, canvas, viewHalf: () => viewHalf, busy: () => !!arriveNow || arriving || !$('adminModal').hidden || !$('pinModal').hidden });
 window.addEventListener('resize', resize);
 resize();
-let last = performance.now(), lastSky = -1e9, skyNow = {};
+let last = performance.now(), lastSky = -1e9, skyNow = {}, lastEgg = performance.now();
 renderer.setAnimationLoop(() => {
   const now = performance.now();
   const dt = Math.min(0.1, (now - last) / 1000) * SPEED;
   last = now;
   step(dt);
+  egg.update(Math.min(0.1, (now - lastEgg) / 1000)); lastEgg = now;
   if (now - lastSky > 200) { lastSky = now; skyNow = skyClock(); backdrop.apply(skyNow, cars); }
   $('count').textContent = `지금 달리는 차 ${realCars().length}대`;
   renderer.render(scene, camera);
@@ -367,7 +373,8 @@ setInterval(() => { poll(); }, POLL_MS);
 window.__raimShow = {
   state: () => ({
     cars: cars.map((c) => ({ id: c.id, sample: c.sample, s: c.s, x: c.obj.position.x, y: c.obj.position.y, v: c.v, leaving: c.leaving, isNew: !!c.newUntil, name: !!c.painted.nameCanvas })),
-    queue: queue.map((m) => m.id), arriving: arriveNow, busy: arriving, note: $('note').hidden ? '' : $('note').textContent, viewHalf, L, sky: skyNow,
+    queue: queue.map((m) => m.id), arriving: arriveNow, busy: arriving, note: $('note').hidden ? '' : $('note').textContent, viewHalf, L, sky: skyNow, egg: egg.state(),
   }),
   poll,
+  egg: () => egg.start(),
 };
