@@ -45,7 +45,7 @@
   .confetti { position: fixed; top: -20px; width: 12px; height: 18px; z-index: 5; border-radius: 3px; animation: fall linear forwards; pointer-events: none; }
   @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
 
-  /* 숨은 기능: 직원 말풍선 + 크레딧 */
+  /* 숨은 기능: 꼬마 로봇 말풍선 + 크레딧 */
   .egg-bubble { position: fixed; z-index: 4; transform: translate(-50%, -100%) scale(.6); opacity: 0; transition: transform .35s cubic-bezier(.2,1.4,.4,1), opacity .25s; pointer-events: none;
     background: #fff; color: #0b3a6e; font-weight: 850; font-size: clamp(1.1rem, 1.9vw, 2rem); letter-spacing: -0.02em; white-space: nowrap; padding: .6em 1.1em; border-radius: 1.2em; box-shadow: 0 10px 30px rgba(0,40,80,.25); }
   .egg-bubble::after { content: ""; position: absolute; left: 50%; bottom: -14px; margin-left: -12px; border: 12px solid transparent; border-top-color: #fff; border-bottom: 0; }

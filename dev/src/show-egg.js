@@ -1,6 +1,6 @@
-// 퍼레이드 숨은 기능: 오른쪽 아파트를 3번 터치하면 과학관 직원이 걸어 나와 손을 흔들고
+// 퍼레이드 숨은 기능: 오른쪽 아파트를 3번 터치하면 과학관 꼬마 로봇이 걸어 나와 손을 흔들고
 // '만든 사람들을 만나보세요!' 말풍선 → 크레딧이 아래에서 위로 올라감 → 끝나면(또는 화면을 터치하면) 손 흔들며 돌아감
-//  - 직원 모델: parade/staff.glb (tools/blender/staff.py). 관절(body·head·armR·forearmR·armL·forearmL·legR·legL)을 여기서 직접 움직임
+//  - 로봇 모델: parade/staff.glb (tools/blender/staff.py). 관절(body·head·armR·forearmR·armL·forearmL·legR·legL)을 여기서 직접 움직임
 //  - 크레딧 글: parade/credits.txt (사이트 맨 위 parade/ 폴더. GitHub에서 이 파일만 고치면 바로 바뀜)
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -9,7 +9,8 @@ const DIR = 'parade/';
 // 오른쪽 아파트들 (parade_bg.py props()와 같은 자리: 가운데 x·y, 폭, 높이; 깊이 10, 옥상 +3)
 const APTS = [[70, 150, 16, 30], [92, 172, 16, 34], [118, 196, 16, 28]];
 const TAPS = 3, TAP_MS = 1500, PAD = 24;
-const WALK_V = 6.5, SIDEWALK_Y = 10.6, SIDEWALK_Z = 0.5, SIZE = 1.55; // 디오라마처럼 크게 (멀리서도 잘 보이게)
+const WALK_V = 6.5, SIDEWALK_Y = 10.6, SIDEWALK_Z = 0.5, SIZE = 1.9; // 디오라마처럼 크게 (멀리서도 잘 보이게)
+const TOP = 4.3; // 로봇 키 (안테나 끝, 모델 단위) → 말풍선은 그 위
 const D2R = Math.PI / 180;
 
 // 크레딧 글: '# 큰 제목', '## 소제목', 빈 줄 = 띄우기, '//'로 시작하면 설명(안 보임), 나머지 = 이름 한 줄
@@ -30,7 +31,7 @@ const FALLBACK = '# 만든 사람들\n우리가 만든 차 퍼레이드';
 
 export function makeEgg({ scene, camera, canvas, viewHalf, busy }) {
   const $ = (id) => document.getElementById(id);
-  // ---------- 직원 ----------
+  // ---------- 꼬마 로봇 ----------
   const holder = new THREE.Group(); // z 위 좌표로 바꾸는 겹 (glTF는 y가 위)
   holder.visible = false;
   holder.scale.setScalar(SIZE);
@@ -143,9 +144,9 @@ export function makeEgg({ scene, camera, canvas, viewHalf, busy }) {
     }
     holder.position.set(x, SIDEWALK_Y, SIDEWALK_Z);
     holder.rotation.z = face * D2R;
-    pose({ walk, phase: x * 0.9, raise: Math.min(1, raise), wave, t });
+    pose({ walk, phase: x * 1.3, raise: Math.min(1, raise), wave, t });
     if (!bubble.hidden) { // 말풍선: 머리 위
-      v.set(x, SIDEWALK_Y, SIDEWALK_Z + 7.6 * SIZE).project(camera);
+      v.set(x, SIDEWALK_Y, SIDEWALK_Z + TOP * SIZE - 1).project(camera);
       bubble.style.left = `${(v.x + 1) / 2 * canvas.clientWidth}px`;
       bubble.style.top = `${(1 - v.y) / 2 * canvas.clientHeight}px`;
     }

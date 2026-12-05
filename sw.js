@@ -1,7 +1,7 @@
-// 서비스 워커 (build.mjs가 만듦, 고치지 말 것). 버전 v26.12.05-1311
+// 서비스 워커 (build.mjs가 만듦, 고치지 말 것). 버전 v26.12.05-1316
 // 늘 사이트에서 먼저 받고(머지하면 앱을 다시 열 때 바로 새 버전), 인터넷이 안 될 때만 저장해 둔 것을 쓴다.
 // 그래서 업데이트할 때 앱을 지웠다 다시 깔 필요가 없다.
-const CACHE = 'raim-v26.12.05-1311';
+const CACHE = 'raim-v26.12.05-1316';
 const PRECACHE = ["./","index.html","marker.html","manifest.webmanifest","assets/PretendardVariable.woff2","assets/car-pbv-ext.png","assets/car-pbv-int.png","assets/car-taxi-ext.png","assets/car-taxi-int.png","assets/car-truck-ext.png","assets/car-truck-int.png","assets/icon-192.png","assets/icon-512.png","assets/icon-maskable-512.png","assets/room.webp"];
 self.addEventListener('install', (e) => {
   self.skipWaiting();
