@@ -12,6 +12,7 @@ import { CAR_TEMPLATES } from './car-templates.js';
 import { disposeObject } from './scene.js';
 import { listCars, paintFromServer, carPageUrl, qrSvg, adminCall, API } from './show-client.js';
 import { carSnapshot } from './car-snapshot.js';
+import { makeBackdrop, makeClock, CAM } from './show-backdrop.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -29,87 +30,15 @@ renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(27, 16 / 9, 1, 900);
+// 카메라: 배경 그림을 렌더한 Blender 카메라와 똑같이 (화각은 화면 비율에 따라 backdrop.resize가 정함)
+const camera = new THREE.PerspectiveCamera(CAM.fov, 16 / 9, 1, 900);
 camera.up.set(0, 0, 1);
-camera.position.set(0, -96, 36); // 멀리 조금 위에서: 한 화면에 8대쯤, 뒤 차로의 차도 앞 차로 차에 가리지 않게
-camera.lookAt(0, 26, 2);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8fb07a, 1.5));
-const sun = new THREE.DirectionalLight(0xfff4e0, 1.9);
-sun.position.set(-30, -45, 70);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -80, right: 80, top: 30, bottom: -30, near: 10, far: 220 });
-scene.add(sun);
+camera.position.set(...CAM.pos);
+camera.lookAt(...CAM.at);
 const envMap = carEnvironment(renderer);
-
-// 씨앗 있는 난수 (매번 같은 도시)
-let seed = 7;
-const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
-
-function windowTexture(cols, rows, base) {
-  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 256;
-  const c = cv.getContext('2d');
-  c.fillStyle = base; c.fillRect(0, 0, 128, 256);
-  const w = 128 / cols, h = 256 / rows;
-  for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
-    c.fillStyle = rnd() < 0.18 ? '#fff6c8' : 'rgba(170,215,240,.95)';
-    c.fillRect(i * w + w * 0.22, j * h + h * 0.25, w * 0.56, h * 0.5);
-  }
-  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-function buildCity() {
-  const city = new THREE.Group();
-  const flat = (w, h, color, x, y, z) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ color })); m.position.set(x, y, z); m.receiveShadow = true; city.add(m); return m; };
-  flat(900, 500, 0x9fd18b, 0, 120, -0.02); // 잔디
-  flat(900, 17, 0x4b525c, 0, 0, 0); // 차도
-  for (const y of [-7.9, 7.9]) flat(900, 0.35, 0xffffff, 0, y, 0.02); // 가장자리 선
-  for (let x = -300; x < 300; x += 7) flat(3.6, 0.35, 0xf3c623, x, 0, 0.02); // 가운데 노란 점선
-  for (const y of [-10.2, 10.2]) { // 인도 (살짝 높음)
-    const m = new THREE.Mesh(new THREE.BoxGeometry(900, 3.4, 0.5), new THREE.MeshLambertMaterial({ color: 0xe9e3d8 }));
-    m.position.set(0, y, 0.25); m.receiveShadow = true; city.add(m);
-  }
-  // 건물: 뒤쪽 두 줄
-  const pal = ['#f4b8a8', '#f7d6a0', '#b8d8f0', '#c9e4c5', '#e2c9f0', '#f0e3c0', '#a8d0d8', '#f5c6d8'];
-  for (const [row, y0, hMin, hMax] of [[0, 19, 9, 24], [1, 34, 18, 42]]) {
-    let x = -170;
-    while (x < 170) {
-      const w = 9 + rnd() * 9, d = 8 + rnd() * 6, h = hMin + rnd() * (hMax - hMin);
-      const col = pal[Math.floor(rnd() * pal.length)];
-      const tex = windowTexture(Math.max(2, Math.round(w / 3.2)), Math.max(3, Math.round(h / 3.4)), col);
-      const side = new THREE.MeshLambertMaterial({ color: col });
-      const front = new THREE.MeshLambertMaterial({ map: tex });
-      const roof = new THREE.MeshLambertMaterial({ color: new THREE.Color(col).multiplyScalar(0.85) });
-      // BoxGeometry 면 순서: +x, -x, +y, -y, +z, -z  (화면 쪽 = -y)
-      const b = new THREE.Mesh(new THREE.BoxGeometry(w, d, h), [side, side, side, front, roof, roof]);
-      b.position.set(x + w / 2, y0 + d / 2 + row * 2 * rnd(), h / 2);
-      b.castShadow = row === 0; b.receiveShadow = true;
-      city.add(b);
-      if (rnd() < 0.4) { const t = new THREE.Mesh(new THREE.BoxGeometry(w * 0.3, d * 0.3, 2), roof); t.position.set(b.position.x, b.position.y, h + 1); city.add(t); }
-      x += w + 1.5 + rnd() * 3;
-    }
-  }
-  // 나무 (인도 뒤), 가로등, 앞쪽 낮은 덤불
-  const trunkM = new THREE.MeshLambertMaterial({ color: 0x8a6240 }), leafM = [0x5fb15a, 0x4fa457, 0x76c26a].map((c) => new THREE.MeshLambertMaterial({ color: c }));
-  for (let x = -160; x < 160; x += 11 + rnd() * 6) {
-    const t = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 3, 8), trunkM); t.rotation.x = Math.PI / 2; t.position.set(x, 13.6, 1.5); t.castShadow = true; city.add(t);
-    const l = new THREE.Mesh(new THREE.IcosahedronGeometry(2.3 + rnd() * 0.8, 1), leafM[Math.floor(rnd() * 3)]); l.position.set(x, 13.6, 4.4); l.castShadow = true; city.add(l);
-  }
-  const poleM = new THREE.MeshLambertMaterial({ color: 0x6d7a88 }), lampM = new THREE.MeshBasicMaterial({ color: 0xfff1b8 });
-  for (let x = -154; x < 160; x += 28) {
-    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 7, 8), poleM); p.rotation.x = Math.PI / 2; p.position.set(x, 10.8, 3.5); city.add(p);
-    const a = new THREE.Mesh(new THREE.BoxGeometry(0.3, 2.2, 0.3), poleM); a.position.set(x, 9.9, 7); city.add(a);
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 8), lampM); lamp.position.set(x, 8.9, 6.7); city.add(lamp);
-  }
-  for (let x = -150; x < 150; x += 9 + rnd() * 8) {
-    const bsh = new THREE.Mesh(new THREE.IcosahedronGeometry(1 + rnd() * 0.5, 1), leafM[Math.floor(rnd() * 3)]); bsh.scale.z = 0.6; bsh.position.set(x, -12.8, 0.6); city.add(bsh);
-  }
-  // 먼 언덕
-  const hillM = new THREE.MeshLambertMaterial({ color: 0xa6cfa0 });
-  for (let i = 0; i < 7; i++) { const h = new THREE.Mesh(new THREE.SphereGeometry(40 + rnd() * 30, 24, 12), hillM); h.scale.z = 0.35; h.position.set(-260 + i * 90, 140 + rnd() * 30, -4); city.add(h); }
-  scene.add(city);
-}
-buildCity();
+const SKY_MODE = params.get('sky') || 'cycle';
+const skyClock = makeClock(SKY_MODE, +(params.get('cycle') || 0));
+const backdrop = makeBackdrop({ scene, renderer, camera });
 
 // 구름 (HTML)
 for (let i = 0; i < 6; i++) {
@@ -126,7 +55,8 @@ let L = 100, R = 200, viewHalf = 40;
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
-  camera.aspect = w / h; camera.updateProjectionMatrix();
+  camera.aspect = w / h;
+  backdrop.resize(w, h); // 화각도 여기서 맞춤
   // 차도(y≈0)에서 보이는 폭의 절반
   const dist = Math.hypot(camera.position.y - 0, camera.position.z); // 차도 가운데까지 거리 (대략)
   viewHalf = dist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
@@ -420,12 +350,13 @@ canvas.addEventListener('click', () => { if (!document.fullscreenElement && docu
 
 window.addEventListener('resize', resize);
 resize();
-let last = performance.now();
+let last = performance.now(), lastSky = -1e9, skyNow = {};
 renderer.setAnimationLoop(() => {
   const now = performance.now();
   const dt = Math.min(0.1, (now - last) / 1000) * SPEED;
   last = now;
   step(dt);
+  if (now - lastSky > 200) { lastSky = now; skyNow = skyClock(); backdrop.apply(skyNow, cars); }
   $('count').textContent = `지금 달리는 차 ${realCars().length}대`;
   renderer.render(scene, camera);
 });
@@ -436,7 +367,7 @@ setInterval(() => { poll(); }, POLL_MS);
 window.__raimShow = {
   state: () => ({
     cars: cars.map((c) => ({ id: c.id, sample: c.sample, s: c.s, x: c.obj.position.x, y: c.obj.position.y, v: c.v, leaving: c.leaving, isNew: !!c.newUntil, name: !!c.painted.nameCanvas })),
-    queue: queue.map((m) => m.id), arriving: arriveNow, busy: arriving, note: $('note').hidden ? '' : $('note').textContent, viewHalf, L,
+    queue: queue.map((m) => m.id), arriving: arriveNow, busy: arriving, note: $('note').hidden ? '' : $('note').textContent, viewHalf, L, sky: skyNow,
   }),
   poll,
 };
