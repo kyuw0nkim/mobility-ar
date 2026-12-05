@@ -151,7 +151,7 @@ for side, sx in (('R', -1), ('L', 1)):   # R = 로봇의 오른쪽 = 화면 왼�
 # 손 흔드는 자세 (미리보기·확인용. 페이지에서는 코드가 직접 움직임)
 def wave_pose(t=0.3):
     bpy.data.objects['armR'].rotation_euler = (0, math.radians(150), 0)
-    bpy.data.objects['forearmR'].rotation_euler = (0, math.radians(-25 + 30 * math.sin(t * 6)), 0)
+    bpy.data.objects['forearmR'].rotation_euler = (0, math.radians(35 + 22 * math.sin(t * 7)), 0)   # 팔꿈치는 머리 쪽으로
     bpy.data.objects['armL'].rotation_euler = (0, math.radians(-8), 0)
     bpy.data.objects['head'].rotation_euler = (0, math.radians(-6), 0)
 

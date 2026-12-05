@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>우리가 만든 차 퍼레이드</title>
+<link rel="preload" href="parade/bubble-font.woff2" as="font" type="font/woff2" crossorigin>
 <style>
 /*THEME*/
   html, body { overflow: hidden; background: #bfe3f5; }
@@ -46,9 +47,11 @@
   @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
 
   /* 숨은 기능: 꼬마 로봇 말풍선 + 크레딧 */
+  /* 말풍선 글씨: 나눔손글씨 부장님 눈치체 (말풍선 글자만 잘라 넣은 작은 파일: assets-parade/bubble-font.woff2, 글을 바꾸면 README대로 다시 만들기) */
+  @font-face { font-family: "BubbleHand"; src: url("parade/bubble-font.woff2") format("woff2"); font-display: block; }
   .egg-bubble { position: fixed; z-index: 4; transform: translate(-50%, -100%) scale(.6); opacity: 0; transition: transform .35s cubic-bezier(.2,1.4,.4,1), opacity .25s; pointer-events: none;
-    background: #fff; color: #0b3a6e; font-weight: 850; font-size: clamp(1.1rem, 1.9vw, 2rem); letter-spacing: -0.02em; white-space: nowrap; padding: .6em 1.1em; border-radius: 1.2em; box-shadow: 0 10px 30px rgba(0,40,80,.25); }
-  .egg-bubble::after { content: ""; position: absolute; left: 50%; bottom: -14px; margin-left: -12px; border: 12px solid transparent; border-top-color: #fff; border-bottom: 0; }
+    background: #fff; color: #0b3a6e; font-family: "BubbleHand", var(--font); font-weight: 400; font-size: clamp(1.6rem, 2.8vw, 3rem); line-height: 1.1; white-space: nowrap; padding: .45em 1em .5em; border-radius: 1.1em; filter: drop-shadow(0 8px 14px rgba(0,40,80,.25)); }
+  .egg-bubble::after { content: ""; position: absolute; left: 50%; top: calc(100% - 1px); margin-left: -13px; border: 13px solid transparent; border-top-color: #fff; border-bottom: 0; } /* 꼬리: 상자에 1px 겹쳐 틈 없이 */
   .egg-bubble.on { transform: translate(-50%, calc(-100% - 18px)) scale(1); opacity: 1; }
   .credits { position: fixed; inset: 0; z-index: 7; background: rgba(6,18,36,.8); opacity: 0; transition: opacity .6s; overflow: hidden; }
   .credits.on { opacity: 1; }

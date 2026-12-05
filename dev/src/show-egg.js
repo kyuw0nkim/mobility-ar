@@ -53,7 +53,7 @@ export function makeEgg({ scene, camera, canvas, viewHalf, busy }) {
     J.legR.rotation.x = sw; J.legL.rotation.x = -sw;
     J.armR.rotation.set(-sw * 0.8, 0, -(150 * raise) * D2R);
     J.armL.rotation.set(sw * 0.8, 0, 8 * D2R * raise);
-    J.forearmR.rotation.set(0, 0, (25 - 30 * Math.sin(t * 7)) * D2R * wave);
+    J.forearmR.rotation.set(0, 0, -(35 + 22 * Math.sin(t * 7)) * D2R * wave); // 팔꿈치는 머리 쪽으로만 굽힘 (반대로 꺾이지 않게)
     J.forearmL.rotation.set(0, 0, 0);
     J.head.rotation.set(0, 0, 6 * D2R * wave * Math.sin(t * 2));
     J.body.position.y = J.body.userData.y0 ?? (J.body.userData.y0 = J.body.position.y);
