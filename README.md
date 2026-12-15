@@ -70,7 +70,7 @@ WebXR·ARCore 없이 일반 카메라(getUserMedia)로 동작하므로 갤럭시
 - 찍을 때 종이 흰색·무늬 검정을 기준으로 조명 색을 보정해요(누런 조명·비스듬히 찍은 시험 사진에서 칠한 색이 그대로 나옴). 그림은 기기 안에서만 처리하고 어디에도 올리지 않아요.
 
 도안 파일: 받은 원본은 `dev/sheet-src/차도안-원본.pdf`, 인쇄용 `RAIM-AR-차도안.pdf`는 원본에 바꾼 것만 덮어 그린 것이에요
-(`dev/tools/car-sheet-edits.mjs`: 제목 '나의 자율주행 자동차 디자인 ①/②…'으로 통일, '내 차 이름' 칸 좌우 줄임 150 → 120mm).
+(`dev/tools/car-sheet-edits.mjs`: 제목 '나의 자율주행 자동차 디자인 ①/②…'으로 통일, '내 차 이름' 칸 좌우 줄임 150 → 120mm, ② 실내 칸의 격자무늬 배경과 '사람 1명 크기' 원 뺌 — `edit-car-sheet.mjs`가 원본 그리기 명령에서 그 부분만 지움).
 고치려면 `cd dev && node tools/edit-car-sheet.mjs && node tools/extract-car-templates.mjs && npm run publish-site`
 (Noto Sans CJK KR 글꼴, pdftocairo·pdftotext·pdftoppm 필요). → 인쇄용 PDF, `src/car-templates.js`(치수), `assets/car-*.png`(빈 도안 그림)가 다시 만들어져요.
 칸의 색(남색 지붕 띠, 하늘색 창문, 회색 아래 띠, 점선 이름 칸 등)과 배치로 자리를 찾으니, 같은 디자인 규칙을 지키면 모양을 바꿔도 돼요.
