@@ -165,11 +165,11 @@ export async function paintCar(vehicle, pages = {}) {
     ec.restore();
     em.save(); em.clip(sil); em.fillStyle = MAT_GLASS; em.fill(glass, 'evenodd'); em.restore();
     // 이름 자리: 인쇄된 칸(연회색 바탕·점선·안내 글씨)을 칸 바깥 차체 색으로 덮고 이름을 넣음
-    // 칸 왼쪽·오른쪽 바깥 띠의 색(진한 선 빼고 중앙값)을 읽어 그사이를 이어 칠함 → 종이 밝기·아이가 칠한 색과 이어짐
+    // 칸 왼쪽·오른쪽 바깥 띠의 색(중앙값: 가는 선·낙서는 적어서 무시됨. 진하게 칠한 차체도 그 색 그대로)을 읽어 그사이를 이어 칠함
     const [x0, y0, x1, y1] = px(s.nameSlot, 0.9);
-    const gap = Math.round(0.5 * K), band = Math.round(2.5 * K), dark = (r, g, b) => lum(r, g, b) < 110;
-    const L = median(ec.getImageData(x0 - gap - band, y0, band, y1 - y0).data, dark);
-    const R = median(ec.getImageData(x1 + gap, y0, band, y1 - y0).data, dark);
+    const gap = Math.round(0.5 * K), band = Math.round(2.5 * K);
+    const L = median(ec.getImageData(x0 - gap - band, y0, band, y1 - y0).data);
+    const R = median(ec.getImageData(x1 + gap, y0, band, y1 - y0).data);
     const fill = ec.createImageData(x1 - x0, y1 - y0), fd = fill.data, fw = x1 - x0;
     for (let x = 0; x < fw; x++) {
       const f = fw > 1 ? x / (fw - 1) : 0.5;
