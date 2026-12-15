@@ -27,7 +27,7 @@ export function parseCredits(text) {
   while (out.length && out[out.length - 1].t === 'gap') out.pop();
   return out;
 }
-const FALLBACK = '# 만든 사람들\n우리가 만든 차 퍼레이드';
+const FALLBACK = '# 만든 사람들';
 
 export function makeEgg({ scene, camera, canvas, viewHalf, busy }) {
   const $ = (id) => document.getElementById(id);
@@ -98,9 +98,11 @@ export function makeEgg({ scene, camera, canvas, viewHalf, busy }) {
   }
   function showCredits() {
     roll.innerHTML = '';
-    for (const it of credits && credits.length ? credits : parseCredits(FALLBACK)) {
+    const list = credits && credits.length ? credits : parseCredits(FALLBACK);
+    for (const [i, it] of list.entries()) {
       const el = document.createElement(it.t === 'title' ? 'h2' : it.t === 'h' ? 'h3' : 'p');
       if (it.t === 'gap') el.className = 'gap'; else el.textContent = it.s;
+      if (it.t === 'title' && i > 0) el.className = 'end'; // 첫 제목 말고 뒤에 나오는 큰 제목(맺음말): 조금 작게, 위로 더 띄움
       roll.appendChild(el);
     }
     overlay.hidden = false; openedAt = performance.now();
