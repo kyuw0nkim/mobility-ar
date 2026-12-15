@@ -1,13 +1,14 @@
 // 차 도안 PDF 고치기: 원본(sheet-src/차도안-원본.pdf) 위에 바뀐 부분만 덮어 그려 ../RAIM-AR-차도안.pdf를 만든다.
 //  - 쪽마다 제목 → '나의 자율주행 자동차 디자인 ① 겉모습' 등으로 통일
 //  - ① 겉모습의 '내 차 이름' 칸 좌우를 줄임 (NAME_BOX)
+//  - ② 아래 칸 질문을 세 차 모두 PURPOSE_Q로 통일, '예)' 줄은 지움
 //  - ② 실내 칸의 격자무늬 배경과 '사람 1명 크기' 원·글씨를 뺌 (원본 그리기 명령에서 그 부분만 지움)
 // 나머지(표식·차 그림·글씨)는 원본 그대로. 글꼴은 원본과 같은 Noto Sans CJK KR (설치 필요: fonts-noto-cjk)
 // 사용: node tools/edit-car-sheet.mjs && node tools/extract-car-templates.mjs
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { PDFDocument, PDFName, decodePDFRawStream } from 'pdf-lib';
-import { TITLE, PAGE_SUBTITLES, NAME_BOX } from './car-sheet-edits.mjs';
+import { TITLE, PAGE_SUBTITLES, NAME_BOX, PURPOSE_Q } from './car-sheet-edits.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -30,6 +31,12 @@ function overlay({ sub, ext }) {
     s += `<text x="${nb.x0 + 4}" y="38.61" font-family='${FONT}' font-weight="700" font-size="3.6" fill="rgb(176,125,0)">내 차 이름</text>`;
     s += `<text x="${nb.x1 - 4}" y="38.61" text-anchor="end" font-family='${FONT}' font-weight="400" font-size="3" fill="rgb(176,125,0)">여기 쓴 글씨가 차 옆면에 그대로 들어가요</text>`;
     s += `<text x="105" y="51.1" text-anchor="middle" font-family='${FONT}' font-weight="700" font-size="5" fill="rgb(232,220,176)">크고 진하게 써요</text>`;
+  }
+  if (!ext) {
+    // 질문 줄·예시 줄을 칸 바탕색으로 덮고 새 질문 (원본: 굵게 약 5mm, 기준선 241mm, x 24)
+    s += `<rect x="20" y="234.6" width="170" height="8.2" fill="rgb(244,248,255)"/>`;
+    s += `<rect x="20" y="267.6" width="170" height="7.2" fill="rgb(244,248,255)"/>`;
+    s += `<text x="24" y="241" font-family='${FONT}' font-weight="700" font-size="5" fill="#333">${PURPOSE_Q}</text>`;
   }
   return s + '</svg>';
 }

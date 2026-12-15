@@ -84,17 +84,35 @@ function eraseHint(ctx, box) {
 // '내 차 이름' 칸에서 글씨만 뽑기 → 투명 배경 캔버스 (없으면 null)
 export function extractName(src, t) {
   const nb = t.ext.nameBox;
-  const box = [nb[0] + 2.2, nb[1] + 7, nb[2] - 2.2, nb[3] - 1.6]; // 위쪽 안내 줄과 점선 테두리 빼기
+  return extractInk(src, [nb[0] + 2.2, nb[1] + 7, nb[2] - 2.2, nb[3] - 1.6]); // 위쪽 안내 줄과 점선 테두리 빼기
+}
+// ② 아래 '이 차에서 우리는 무엇을 할 수 있나요?' 칸의 손글씨 (세 차 모두 같은 자리, mm. tools/car-sheet-edits.mjs PURPOSE_INK와 같게)
+// 질문 줄 아래 ~ 예전 도안의 '예)' 줄 위까지라 예전에 인쇄한 도안도 그대로 읽힘. 글씨 줄(회색 선) 두 개는 지움
+export const PURPOSE_INK = [20, 243.5, 190, 267.5];
+const PURPOSE_LINES = [253.9, 262.9];
+export function extractPurpose(src) {
+  return extractInk(src, PURPOSE_INK, { lines: PURPOSE_LINES, minInk: 80 });
+}
+// 상자 안 글씨만 뽑기 → 투명 배경 캔버스 (없으면 null). lines: 지울 가로 안내선 y(mm)
+function extractInk(src, box, { lines = [], minInk = 30 } = {}) {
   const [x0, y0, x1, y1] = px(box);
   const w = x1 - x0, h = y1 - y0;
   const im = src.getContext('2d').getImageData(x0, y0, w, h), d = im.data;
+  // 인쇄된 회색 줄: 그 자리 ±1.3mm 안의 무채색·중간 밝기 점을 바탕(흰색)으로 (진한 연필·색 글씨는 남김)
+  for (const ly of lines) {
+    const ya = Math.max(0, Math.floor((ly - 1.3) * K) - y0), yb = Math.min(h - 1, Math.ceil((ly + 1.3) * K) - y0);
+    for (let y = ya; y <= yb; y++) for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4, r = d[i], g = d[i + 1], b = d[i + 2];
+      if (chroma(r, g, b) < 40 && lum(r, g, b) > 85) { d[i] = d[i + 1] = d[i + 2] = 255; }
+    }
+  }
   const ink = new Uint8Array(w * h);
   let n = 0;
   for (let i = 0; i < w * h; i++) {
     const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2], l = lum(r, g, b), c = chroma(r, g, b);
     if (l < 175 || (c > 95 && l < 236)) { ink[i] = 1; n++; }
   }
-  if (n < 30) return null;
+  if (n < minInk) return null;
   // 글씨가 있는 범위 (줄·칸마다 2점 넘게)
   const rows = new Uint16Array(h), cols = new Uint16Array(w);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (ink[y * w + x]) { rows[y]++; cols[x]++; }
@@ -141,6 +159,7 @@ export async function paintCar(vehicle, pages = {}) {
   const pick = pages.int ? pickRoof(intSrc, t) : { color: null, index: -1 };
   const roof = pick.color || t.roof;
   const name = pages.ext ? extractName(extSrc, t) : null;
+  const purpose = pages.int ? extractPurpose(intSrc) : null;
 
   // ① 겉모습: 양옆
   const ext = copyCanvas(extSrc), ec = ext.getContext('2d');
@@ -189,5 +208,5 @@ export async function paintCar(vehicle, pages = {}) {
     ic.restore();
     im2.save(); im2.clip(clip); im2.fillStyle = MAT_GLASS; im2.fill(glass); im2.restore();
   }
-  return { vehicle, ext, int, extMat, intMat, roof, roofPicked: !!pick.color, roofIndex: pick.index, name: !!name, nameCanvas: name };
+  return { vehicle, ext, int, extMat, intMat, roof, roofPicked: !!pick.color, roofIndex: pick.index, name: !!name, nameCanvas: name, purposeCanvas: purpose };
 }
