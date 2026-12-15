@@ -79,6 +79,12 @@ const offscreen = (c) => Math.abs(c.obj.position.x) > viewHalf + CAR_LEN * 0.6 +
 const cars = []; // {id, t, sample, painted, obj, tag, ring, s, v, leaving, newUntil}
 const vehicleName = (v) => (CAR_TEMPLATES[v] ? CAR_TEMPLATES[v].name : '차');
 
+// 차 이름표는 캔버스에 그려서 나눠 받는 글꼴이 저절로 안 받아짐 → 이름표 글자를 미리 받아 둠 (못 받아도 3초 뒤엔 그냥 진행)
+const TAG_TEXT = `멋진 NEW 차 ${Object.values(CAR_TEMPLATES).map((t) => t.name).join(' ')}`;
+const tagFont = Promise.race([
+  Promise.all(['700 54px', '800 34px'].map((f) => document.fonts.load(`${f} "Pretendard Variable"`, TAG_TEXT))).catch(() => {}),
+  new Promise((r) => setTimeout(r, 3000)),
+]);
 function tagTexture(painted, isNew) {
   const cv = document.createElement('canvas'); cv.width = 640; cv.height = 180;
   const c = cv.getContext('2d');
@@ -221,7 +227,7 @@ async function pollOnce() {
     const recent = list.cars.slice(0, MAX_CARS).reverse(); // 오래된 것부터
     for (const m of list.cars) known.add(m.id);
     // 처음 켤 때: 차 사진을 한꺼번에 받고 (하나씩 받으면 차가 많을 때 오래 걸림), 다 받은 순서와 상관없이 오래된 것부터 올림
-    const painted = await Promise.all(recent.map((m) => paintFromServer(m).catch(() => null)));
+    const [painted] = await Promise.all([Promise.all(recent.map((m) => paintFromServer(m).catch(() => null))), tagFont]);
     recent.forEach((m, i) => { if (painted[i] && ids.has(m.id)) addCar({ id: m.id, t: m.t, painted: painted[i], s: freeSpot() }); });
     trim();
     fillSamples();
@@ -237,7 +243,7 @@ async function nextArrival() {
   arriving = true;
   const m = queue.shift();
   try {
-    const painted = await paintFromServer(m);
+    const [painted] = await Promise.all([paintFromServer(m), tagFont]);
     // 앞 차로 왼쪽 화면 밖으로 넣음: 들어오는 자리 앞(GAP_MIN)·뒤(4)가 빌 때까지 기다림 (화면 밖)
     for (let t0 = performance.now(); !entranceClear() && performance.now() - t0 < 20000;) await new Promise((r) => setTimeout(r, 100));
     while (egg.active()) await new Promise((r) => setTimeout(r, 300)); // 크레딧 보는 동안은 도착 알림을 미룸

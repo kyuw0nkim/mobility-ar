@@ -37,14 +37,15 @@ export function makeEgg({ scene, camera, canvas, viewHalf, busy }) {
   holder.scale.setScalar(SIZE);
   scene.add(holder);
   let J = null; // 관절
-  new GLTFLoader().load(`${DIR}staff.glb`, (g) => {
+  // 숨은 기능용이라 급하지 않음: 차·배경을 먼저 받고 조금 뒤에 받음
+  setTimeout(() => new GLTFLoader().load(`${DIR}staff.glb`, (g) => {
     const m = g.scene;
     m.rotation.x = Math.PI / 2; // glTF(y 위) → 장면(z 위)
     m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
     holder.add(m);
     J = {};
     for (const n of ['body', 'head', 'armR', 'forearmR', 'armL', 'forearmL', 'legR', 'legL']) J[n] = m.getObjectByName(n);
-  }, undefined, () => { J = null; });
+  }, undefined, () => { J = null; }), 6000);
 
   // Blender 축 → glTF 축: Blender y축(앞뒤) 둘레 회전 = glTF z축 둘레 -θ, Blender x축 = x축
   function pose({ walk = 0, phase = 0, raise = 0, wave = 0, t = 0 }) {

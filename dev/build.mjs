@@ -2,7 +2,7 @@
 // node build.mjs --publish 이면 저장소 맨 위 폴더(사이트로 배포되는 곳)의 index.html·marker.html도 바꾼다
 // (예전 주소 /ar.html은 vercel.json에서 첫 화면(/)으로 보냄)
 import { build } from 'esbuild';
-import { readFileSync, writeFileSync, mkdirSync, copyFileSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, copyFileSync, readdirSync, cpSync } from 'node:fs';
 
 const esc = (s) => s.replace(/<\/script/gi, '<\\/script');
 const cv = esc(readFileSync('node_modules/js-aruco2/src/cv.js', 'utf8'));
@@ -36,6 +36,13 @@ mkdirSync('dist/assets', { recursive: true });
 const ASSETS = [['node_modules/pretendard/dist/web/variable/woff2/PretendardVariable.woff2', 'PretendardVariable.woff2'],
   ...readdirSync('assets').map((f) => [`assets/${f}`, f])];
 for (const [src, name] of ASSETS) copyFileSync(src, `dist/assets/${name}`);
+// 퍼레이드·집에서 보기용 글꼴: 통째(2MB) 대신 글자 묶음으로 나눈 파일 → 화면에 쓰인 글자 묶음만 받음 (태블릿 앱은 오프라인 때문에 통째 그대로)
+const SUBSET_DIR = 'node_modules/pretendard/dist/web/variable';
+cpSync(`${SUBSET_DIR}/woff2-dynamic-subset`, 'dist/assets/pretendard-subset', { recursive: true });
+const subsetCss = readFileSync(`${SUBSET_DIR}/pretendardvariable-dynamic-subset.css`, 'utf8')
+  .replace(/\/\*[\s\S]*?\*\//g, '').replace(/url\(\.\/woff2-dynamic-subset\//g, 'url(assets/pretendard-subset/').replace(/\n\s*/g, ' ');
+const themeLight = theme.replace(/@font-face\s*\{[^}]*\}/, () => subsetCss.trim());
+if (themeLight === theme) throw new Error('theme.css에서 @font-face를 못 찾음');
 
 for (const [entry, page, out, worker] of [['src/app.js', 'src/index.html', 'dist/marker.html', false], ['src/ar-app.js', 'src/ar.html', 'dist/index.html', true]]) {
   const appJs = await bundle(entry);
@@ -51,7 +58,7 @@ for (const [entry, page, out, worker] of [['src/app.js', 'src/index.html', 'dist
 // 내 차 자랑하기: 모니터 퍼레이드(show.html)·집에서 보기(car.html). 마커 인식이 필요 없어 aruco를 넣지 않음
 for (const [entry, page, out] of [['src/show.js', 'src/show.html', 'dist/show.html'], ['src/car-page.js', 'src/car.html', 'dist/car.html']]) {
   const js = await bundle(entry);
-  const html = readFileSync(page, 'utf8').replace('/*THEME*/', () => theme).replace('<!--APP-->', () => `<script>\n${js}\n</script>`);
+  const html = readFileSync(page, 'utf8').replace('/*THEME*/', () => themeLight).replace('<!--APP-->', () => `<script>\n${js}\n</script>`);
   writeFileSync(out, html);
   console.log(out, (html.length / 1024).toFixed(0) + ' KB');
 }
@@ -104,6 +111,7 @@ console.log('dist/manifest.webmanifest, dist/sw.js', VERSION);
 
 if (process.argv.includes('--publish')) {
   for (const f of ['index.html', 'marker.html', 'show.html', 'car.html', 'manifest.webmanifest', 'sw.js']) copyFileSync(`dist/${f}`, `../${f}`);
+  cpSync('dist/assets/pretendard-subset', '../assets/pretendard-subset', { recursive: true });
   mkdirSync('../api', { recursive: true });
   copyFileSync('dist/api/show.js', '../api/show.js');
   mkdirSync('../assets', { recursive: true });

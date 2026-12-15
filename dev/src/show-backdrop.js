@@ -68,7 +68,7 @@ export const LAMP_X = [-140, -112, -84, -56, -28, 0, 28, 56, 84, 112, 140];
 export function makeBackdrop({ scene, renderer, camera }) {
   const $ = (id) => document.getElementById(id);
   const layer = (id) => NAMES.map((n) => {
-    const im = new Image(); im.decoding = 'async'; im.alt = ''; im.src = `${DIR}${id}-${n}.webp`; im.style.opacity = '0';
+    const im = new Image(); im.decoding = 'async'; im.alt = ''; im.dataset.src = `${DIR}${id}-${n}.webp`; im.style.opacity = '0'; // 그 시간대가 처음 보일 때 받음 (처음엔 지금 하늘 한 장만)
     $(id).appendChild(im); return im;
   });
   const bg = layer('bg'), fg = layer('fg');
@@ -119,7 +119,7 @@ export function makeBackdrop({ scene, renderer, camera }) {
   const hex = (h) => new THREE.Color(h);
   // w: {이름: 무게} (합 1)
   function apply(w, cars) {
-    for (const [i, n] of NAMES.entries()) { const o = String(Math.round((w[n] || 0) * 1000) / 1000); bg[i].style.opacity = o; fg[i].style.opacity = o; }
+    for (const [i, n] of NAMES.entries()) { if (w[n] > 0) for (const im of [bg[i], fg[i]]) if (!im.src) im.src = im.dataset.src; const o = String(Math.round((w[n] || 0) * 1000) / 1000); bg[i].style.opacity = o; fg[i].style.opacity = o; }
     tmp.dir.set(0, 0, 0); tmp.sunCol.setRGB(0, 0, 0); tmp.sky.setRGB(0, 0, 0); tmp.gnd.setRGB(0, 0, 0);
     let hemiI = 0, sunI = 0, sh = 0, lamp = 0, env = 0;
     const cloud = new THREE.Color(0, 0, 0);
