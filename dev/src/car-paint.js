@@ -82,26 +82,32 @@ function eraseHint(ctx, box) {
 }
 
 // '내 차 이름' 칸에서 글씨만 뽑기 → 투명 배경 캔버스 (없으면 null)
-export function extractName(src, t) {
+// hi: 이름 칸만 촘촘하게 편 것 {canvas, box(mm), scale} (스캔할 때 만듦). 있으면 그걸로 (더 매끈), 없으면 종이 전체(4px/mm)에서
+export function extractName(src, t, hi = null) {
   const nb = t.ext.nameBox;
   const box = [nb[0] + 2.2, nb[1] + 7, nb[2] - 2.2, nb[3] - 1.6]; // 위쪽 안내 줄과 점선 테두리 빼기
-  const [x0, y0, x1, y1] = px(box);
-  const w = x1 - x0, h = y1 - y0;
-  const im = src.getContext('2d').getImageData(x0, y0, w, h), d = im.data;
+  let x0, y0, x1, y1, ctx = src.getContext('2d'), s = K;
+  if (hi) {
+    s = hi.scale; ctx = hi.canvas.getContext('2d');
+    [x0, y0, x1, y1] = [Math.floor((box[0] - hi.box[0]) * s), Math.floor((box[1] - hi.box[1]) * s), Math.ceil((box[2] - hi.box[0]) * s), Math.ceil((box[3] - hi.box[1]) * s)];
+  } else [x0, y0, x1, y1] = px(box);
+  const w = x1 - x0, h = y1 - y0, area = (s / K) ** 2; // 점 개수 기준은 4px/mm 기준이라 면적 비율만큼
+  const im = ctx.getImageData(x0, y0, w, h), d = im.data;
   const ink = new Uint8Array(w * h);
   let n = 0;
   for (let i = 0; i < w * h; i++) {
     const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2], l = lum(r, g, b), c = chroma(r, g, b);
     if (l < 175 || (c > 95 && l < 236)) { ink[i] = 1; n++; }
   }
-  if (n < 30) return null;
+  if (n < 30 * area) return null;
   // 글씨가 있는 범위 (줄·칸마다 2점 넘게)
   const rows = new Uint16Array(h), cols = new Uint16Array(w);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (ink[y * w + x]) { rows[y]++; cols[x]++; }
-  const first = (a) => a.findIndex((v) => v > 2), last = (a) => a.length - 1 - [...a].reverse().findIndex((v) => v > 2);
+  const lim = 2 * (s / K);
+  const first = (a) => a.findIndex((v) => v > lim), last = (a) => a.length - 1 - [...a].reverse().findIndex((v) => v > lim);
   const bx0 = first(cols), bx1 = last(cols), by0 = first(rows), by1 = last(rows);
-  if (bx0 < 0 || by0 < 0 || bx1 - bx0 < 6 || by1 - by0 < 6) return null;
-  const pad = 4, cw = bx1 - bx0 + 1 + pad * 2, chh = by1 - by0 + 1 + pad * 2;
+  if (bx0 < 0 || by0 < 0 || bx1 - bx0 < 6 * (s / K) || by1 - by0 < 6 * (s / K)) return null;
+  const pad = Math.round(s), cw = bx1 - bx0 + 1 + pad * 2, chh = by1 - by0 + 1 + pad * 2;
   const cv = document.createElement('canvas');
   cv.width = cw; cv.height = chh;
   const oc = cv.getContext('2d'), oi = oc.createImageData(cw, chh);
@@ -140,7 +146,8 @@ export async function paintCar(vehicle, pages = {}) {
   const intSrc = pages.int || await loadBlank(vehicle, 'int');
   const pick = pages.int ? pickRoof(intSrc, t) : { color: null, index: -1 };
   const roof = pick.color || t.roof;
-  const name = pages.ext ? extractName(extSrc, t) : null;
+  // 이름: 받은 이름 그림(pages.name: 태블릿이 촘촘하게 오려 보낸 것) > 이름 칸을 촘촘하게 편 것 > 종이 전체에서
+  const name = pages.name || (pages.ext ? extractName(extSrc, t, pages.ext.nameHi) : null);
 
   // ① 겉모습: 양옆
   const ext = copyCanvas(extSrc), ec = ext.getContext('2d');
@@ -157,11 +164,19 @@ export async function paintCar(vehicle, pages = {}) {
     paintGlass(ec, glass, s.window);
     ec.restore();
     em.save(); em.clip(sil); em.fillStyle = MAT_GLASS; em.fill(glass, 'evenodd'); em.restore();
-    // 이름 자리: 테두리·안내 글씨를 지우고(주변 색) 이름을 넣음
+    // 이름 자리: 인쇄된 칸(연회색 바탕·점선·안내 글씨)을 칸 바깥 차체 색으로 덮고 이름을 넣음
+    // 칸 왼쪽·오른쪽 바깥 띠의 색(진한 선 빼고 중앙값)을 읽어 그사이를 이어 칠함 → 종이 밝기·아이가 칠한 색과 이어짐
     const [x0, y0, x1, y1] = px(s.nameSlot, 0.9);
-    const bg = median(ec.getImageData(x0, y0, x1 - x0, y1 - y0).data, (r, g, b) => chroma(r, g, b) > 60 && r > g && g > b && lum(r, g, b) > 120);
-    ec.fillStyle = rgb(bg);
-    ec.fillRect(x0, y0, x1 - x0, y1 - y0);
+    const gap = Math.round(0.5 * K), band = Math.round(2.5 * K), dark = (r, g, b) => lum(r, g, b) < 110;
+    const L = median(ec.getImageData(x0 - gap - band, y0, band, y1 - y0).data, dark);
+    const R = median(ec.getImageData(x1 + gap, y0, band, y1 - y0).data, dark);
+    const fill = ec.createImageData(x1 - x0, y1 - y0), fd = fill.data, fw = x1 - x0;
+    for (let x = 0; x < fw; x++) {
+      const f = fw > 1 ? x / (fw - 1) : 0.5;
+      const c = [0, 1, 2].map((k) => Math.round(L[k] + (R[k] - L[k]) * f));
+      for (let y = 0; y < y1 - y0; y++) { const o = (y * fw + x) * 4; fd[o] = c[0]; fd[o + 1] = c[1]; fd[o + 2] = c[2]; fd[o + 3] = 255; }
+    }
+    ec.putImageData(fill, x0, y0);
     if (name) {
       const sw = (s.nameSlot[2] - s.nameSlot[0] - 2) * K, sh = (s.nameSlot[3] - s.nameSlot[1] - 1) * K;
       const k = Math.min(sw / name.width, sh / name.height);

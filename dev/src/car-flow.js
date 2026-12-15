@@ -5,7 +5,7 @@
 //  - 한 장만 찍고 [이 장만으로 만들기]를 누르면 나머지 쪽은 빈 도안 그림으로
 // 카메라(getUserMedia)는 미리보기로 넘어갈 때 끈다 (AR이 시작될 때 ARCore가 카메라를 써야 해서).
 import * as THREE from 'three';
-import { sheetMarkers, sheetHomography, rectify, normalizeColors, scanImage, MARKER_MAP } from './car-scan.js';
+import { sheetMarkers, sheetHomography, rectify, normalizeColors, scanImage, scanNameBox, MARKER_MAP } from './car-scan.js';
 import { CAR_TEMPLATES } from './car-templates.js';
 import { paintCar } from './car-paint.js';
 import { makeDrawnCar, carEnvironment } from './car-model.js';
@@ -182,10 +182,13 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     let hm = sheetHomography(found.markers);
     if (!hm || !hm.ok || found.vehicle !== last.found.vehicle || found.page !== last.found.page) { found = last.found; hm = sheetHomography(found.markers); }
     const flat = rectify(img, hm.H, 4);
-    normalizeColors(flat);
-    await addPage(found.vehicle, found.page, toCanvas(flat));
+    const levels = normalizeColors(flat);
+    const cv = toCanvas(flat);
+    if (found.page === 'ext') cv.nameHi = nameHiCanvas(scanNameBox(img, hm.H, levels)); // 차 이름은 따로 촘촘하게
+    await addPage(found.vehicle, found.page, cv);
     busy = false;
   }
+  function nameHiCanvas(n) { return { canvas: toCanvas(n.image), box: n.box, scale: n.scale }; }
   function toCanvas(flat) {
     const cv = document.createElement('canvas');
     cv.width = flat.width; cv.height = flat.height;
@@ -314,7 +317,7 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     async scanImageData(img) {
       if (!ensureDetector()) return { ok: false };
       const res = scanImage(detector, img, 4);
-      if (res.ok) await addPage(res.vehicle, res.page, toCanvas(res.image));
+      if (res.ok) { const cv = toCanvas(res.image); if (res.nameHi) cv.nameHi = nameHiCanvas(res.nameHi); await addPage(res.vehicle, res.page, cv); }
       return { ok: res.ok, found: res.found, err: res.err, vehicle: res.vehicle, page: res.page };
     },
     get previewOpen() { return pv ? pv.open : null; },

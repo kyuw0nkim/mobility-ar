@@ -50,14 +50,16 @@ export function sheetHomography(markers) {
 }
 
 // 사진(ImageData) + H → 반듯한 종이 그림 (ImageData, PAPER × scale)
-export function rectify(img, H, scale = 4) {
-  const W = Math.round(PAPER.w * scale), Ht = Math.round(PAPER.h * scale);
+// box([x0,y0,x1,y1] mm)를 주면 그 부분만 (예: 차 이름 칸을 더 촘촘하게)
+export function rectify(img, H, scale = 4, box = null) {
+  const ox = box ? box[0] : 0, oy = box ? box[1] : 0;
+  const W = Math.round((box ? box[2] - box[0] : PAPER.w) * scale), Ht = Math.round((box ? box[3] - box[1] : PAPER.h) * scale);
   const out = new Uint8ClampedArray(W * Ht * 4);
   const src = img.data, sw = img.width, sh = img.height;
   for (let y = 0; y < Ht; y++) {
-    const py = (y + 0.5) / scale;
+    const py = oy + (y + 0.5) / scale;
     for (let x = 0; x < W; x++) {
-      const px = (x + 0.5) / scale;
+      const px = ox + (x + 0.5) / scale;
       const w = H[6] * px + H[7] * py + H[8];
       const u = (H[0] * px + H[1] * py + H[2]) / w - 0.5, v = (H[3] * px + H[4] * py + H[5]) / w - 0.5;
       const o = (y * W + x) * 4;
@@ -76,13 +78,18 @@ export function rectify(img, H, scale = 4) {
 }
 
 // 조명 색 보정: 채널마다 어두운 1%(표식 검정) → 0, 밝은 쪽(종이) → 250으로 늘리고, 색연필 색이 살게 채도를 조금 올림
-export function normalizeColors(img, { satBoost = 1.2 } = {}) {
+// levels({lo, hi}: 같은 사진의 종이 전체에서 구한 값)를 주면 그 값으로 (작은 부분만 펼 때 같은 색이 나오게)
+export function normalizeColors(img, { satBoost = 1.2, levels = null } = {}) {
   const d = img.data, n = d.length / 4;
-  const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
-  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) hist[k][d[i * 4 + k]]++;
-  const pct = (h, q) => { let s = 0; const t = n * q; for (let v = 0; v < 256; v++) { s += h[v]; if (s >= t) return v; } return 255; };
-  const lo = hist.map((h) => pct(h, 0.01)), hi = hist.map((h) => pct(h, 0.8));
-  const lut = hist.map((_, k) => {
+  let lo, hi;
+  if (levels) ({ lo, hi } = levels);
+  else {
+    const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
+    for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) hist[k][d[i * 4 + k]]++;
+    const pct = (h, q) => { let s = 0; const t = n * q; for (let v = 0; v < 256; v++) { s += h[v]; if (s >= t) return v; } return 255; };
+    lo = hist.map((h) => pct(h, 0.01)); hi = hist.map((h) => pct(h, 0.8));
+  }
+  const lut = [0, 1, 2].map((k) => {
     const a = Math.min(lo[k], hi[k] - 40), b = Math.max(hi[k], a + 40);
     return Uint8ClampedArray.from({ length: 256 }, (_, v) => ((v - a) / (b - a)) * 250);
   });
@@ -102,6 +109,16 @@ export function scanImage(detector, img, scale = 4) {
   const ids = found.markers.map((m) => m.id);
   if (!hm || !hm.ok) return { ok: false, found: ids, vehicle: found.vehicle, page: found.page, reason: found.markers.length < 3 ? 'markers' : 'fit' };
   const flat = rectify(img, hm.H, scale);
-  normalizeColors(flat);
-  return { ok: true, found: ids, vehicle: found.vehicle, page: found.page, err: hm.err, image: flat };
+  const levels = normalizeColors(flat);
+  return { ok: true, found: ids, vehicle: found.vehicle, page: found.page, err: hm.err, image: flat, nameHi: found.page === 'ext' ? scanNameBox(img, hm.H, levels) : null };
+}
+
+// 차 이름 칸만 사진에서 바로 더 촘촘하게(NAME_SCALE px/mm) 편 것: 종이 전체(4px/mm)에서 오리는 것보다 글씨가 매끈함
+// → { image: ImageData, box: [mm], scale }. 세 차 도안 모두 이름 칸 자리가 같음
+export const NAME_SCALE = 8;
+const NAME_BOX = [43, 31, 167, 59]; // 이름 칸(45.1~164.9 × 33.1~57.1mm) + 여유
+export function scanNameBox(img, H, levels) {
+  const image = rectify(img, H, NAME_SCALE, NAME_BOX);
+  normalizeColors(image, { levels });
+  return { image, box: NAME_BOX, scale: NAME_SCALE };
 }
