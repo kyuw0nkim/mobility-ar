@@ -220,9 +220,9 @@ async function pollOnce() {
     first = false;
     const recent = list.cars.slice(0, MAX_CARS).reverse(); // 오래된 것부터
     for (const m of list.cars) known.add(m.id);
-    for (const m of recent) {
-      try { const p = await paintFromServer(m); if (ids.has(m.id)) addCar({ id: m.id, t: m.t, painted: p, s: freeSpot() }); } catch (e) { /* 사진 못 받음: 건너뜀 */ }
-    }
+    // 처음 켤 때: 차 사진을 한꺼번에 받고 (하나씩 받으면 차가 많을 때 오래 걸림), 다 받은 순서와 상관없이 오래된 것부터 올림
+    const painted = await Promise.all(recent.map((m) => paintFromServer(m).catch(() => null)));
+    recent.forEach((m, i) => { if (painted[i] && ids.has(m.id)) addCar({ id: m.id, t: m.t, painted: painted[i], s: freeSpot() }); });
     trim();
     fillSamples();
     renderAdmin();

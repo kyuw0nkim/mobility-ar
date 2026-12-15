@@ -74,13 +74,13 @@ function loadImage(src) {
 // 받은 차 정보 → paintCar 결과 (태블릿에서 본 것과 같은 그림)
 export async function paintFromServer(meta) {
   const pages = {};
-  for (const k of ['ext', 'int']) {
-    if (!meta[k]) continue;
+  // 겉·속 그림을 한꺼번에 받음 (차례로 받으면 느림)
+  await Promise.all(['ext', 'int'].filter((k) => meta[k]).map(async (k) => {
     const im = await loadImage(`${API}?a=img&id=${meta.id}&k=${k}`);
     const cv = newCanvas();
     cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
     pages[k] = cv;
-  }
+  }));
   return paintCar(meta.vehicle, pages);
 }
 
