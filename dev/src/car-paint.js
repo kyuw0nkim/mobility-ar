@@ -81,6 +81,21 @@ function eraseHint(ctx, box) {
   ctx.putImageData(im, x0, y0);
 }
 
+// 옆면에 예전 '차 이름이 들어갈 자리' 칸이 인쇄돼 있나: 칸 위·아래 테두리 줄에 주황 점선 점이 많으면 (점선이라 절반쯤)
+export function printedSlot(ctx, slot) {
+  let n = 0, hit = 0;
+  for (const y of [slot[1], slot[3]]) {
+    const [x0, y0, x1, y1] = px([slot[0] + 3, y - 0.5, slot[2] - 3, y + 0.5]);
+    const d = ctx.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+    for (let i = 0; i < d.length; i += 4) {
+      n++;
+      const r = d[i], g = d[i + 1], b = d[i + 2];
+      if (r > 150 && r >= g && g > b + 50 && chroma(r, g, b) > 70) hit++;
+    }
+  }
+  return hit > n * 0.12;
+}
+
 // '내 차 이름' 칸에서 글씨만 뽑기 → 투명 배경 캔버스 (없으면 null)
 // hi: 이름 칸만 촘촘하게 편 것 {canvas, box(mm), scale} (스캔할 때 만듦). 있으면 그걸로 (더 매끈), 없으면 종이 전체(4px/mm)에서
 export function extractName(src, t, hi = null) {
@@ -164,19 +179,22 @@ export async function paintCar(vehicle, pages = {}) {
     paintGlass(ec, glass, s.window);
     ec.restore();
     em.save(); em.clip(sil); em.fillStyle = MAT_GLASS; em.fill(glass, 'evenodd'); em.restore();
-    // 이름 자리: 인쇄된 칸(연회색 바탕·점선·안내 글씨)을 칸 바깥 차체 색으로 덮고 이름을 넣음
+    // 이름 자리. 지금 도안에는 칸이 없어 아이가 그린 그림 위에 이름만 올림.
+    // 예전 도안(칸이 인쇄된 것: 연노랑 바탕·주황 점선·안내 글씨)이면 칸을 칸 바깥 차체 색으로 덮고 올림:
     // 칸 왼쪽·오른쪽 바깥 띠의 색(중앙값: 가는 선·낙서는 적어서 무시됨. 진하게 칠한 차체도 그 색 그대로)을 읽어 그사이를 이어 칠함
     const [x0, y0, x1, y1] = px(s.nameSlot, 0.9);
-    const gap = Math.round(0.5 * K), band = Math.round(2.5 * K);
-    const L = median(ec.getImageData(x0 - gap - band, y0, band, y1 - y0).data);
-    const R = median(ec.getImageData(x1 + gap, y0, band, y1 - y0).data);
-    const fill = ec.createImageData(x1 - x0, y1 - y0), fd = fill.data, fw = x1 - x0;
-    for (let x = 0; x < fw; x++) {
-      const f = fw > 1 ? x / (fw - 1) : 0.5;
-      const c = [0, 1, 2].map((k) => Math.round(L[k] + (R[k] - L[k]) * f));
-      for (let y = 0; y < y1 - y0; y++) { const o = (y * fw + x) * 4; fd[o] = c[0]; fd[o + 1] = c[1]; fd[o + 2] = c[2]; fd[o + 3] = 255; }
+    if (printedSlot(ec, s.nameSlot)) {
+      const gap = Math.round(0.5 * K), band = Math.round(2.5 * K);
+      const L = median(ec.getImageData(x0 - gap - band, y0, band, y1 - y0).data);
+      const R = median(ec.getImageData(x1 + gap, y0, band, y1 - y0).data);
+      const fill = ec.createImageData(x1 - x0, y1 - y0), fd = fill.data, fw = x1 - x0;
+      for (let x = 0; x < fw; x++) {
+        const f = fw > 1 ? x / (fw - 1) : 0.5;
+        const c = [0, 1, 2].map((k) => Math.round(L[k] + (R[k] - L[k]) * f));
+        for (let y = 0; y < y1 - y0; y++) { const o = (y * fw + x) * 4; fd[o] = c[0]; fd[o + 1] = c[1]; fd[o + 2] = c[2]; fd[o + 3] = 255; }
+      }
+      ec.putImageData(fill, x0, y0);
     }
-    ec.putImageData(fill, x0, y0);
     if (name) {
       const sw = (s.nameSlot[2] - s.nameSlot[0] - 2) * K, sh = (s.nameSlot[3] - s.nameSlot[1] - 1) * K;
       const k = Math.min(sw / name.width, sh / name.height);

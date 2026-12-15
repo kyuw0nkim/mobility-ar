@@ -1,24 +1,25 @@
 // 차 도안 PDF 고치기: 원본(sheet-src/차도안-원본.pdf) 위에 바뀐 부분만 덮어 그려 ../RAIM-AR-차도안.pdf를 만든다.
 //  - 쪽마다 제목 → '나의 자율주행 자동차 디자인 ① 겉모습' 등으로 통일
 //  - ① 겉모습의 '내 차 이름' 칸 좌우를 줄임 (NAME_BOX)
+//  - ① 옆면의 '차 이름이 들어갈 자리' 칸을 흰 종이로 덮어 지움 (NAME_SLOTS)
 //  - ② 실내 칸의 격자무늬 배경과 '사람 1명 크기' 원·글씨를 뺌 (원본 그리기 명령에서 그 부분만 지움)
 // 나머지(표식·차 그림·글씨)는 원본 그대로. 글꼴은 원본과 같은 Noto Sans CJK KR (설치 필요: fonts-noto-cjk)
 // 사용: node tools/edit-car-sheet.mjs && node tools/extract-car-templates.mjs
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { PDFDocument, PDFName, decodePDFRawStream } from 'pdf-lib';
-import { TITLE, PAGE_SUBTITLES, NAME_BOX } from './car-sheet-edits.mjs';
+import { TITLE, PAGE_SUBTITLES, NAME_BOX, NAME_SLOTS } from './car-sheet-edits.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const SRC = process.argv[2] || 'sheet-src/차도안-원본.pdf';
 const OUT = process.argv[3] || '../RAIM-AR-차도안.pdf';
 
-const PAGES = PAGE_SUBTITLES.map((sub) => ({ sub, ext: sub.startsWith('①') }));
+const PAGES = PAGE_SUBTITLES.map((sub, i) => ({ sub, ext: sub.startsWith('①'), slots: sub.startsWith('①') ? NAME_SLOTS[i >> 1] : [] }));
 // 원본 치수 (mm): 제목 기준선 18.14, 7mm 굵게 #333. 이름 칸 x 30~180, y 33.0~56.74, 모서리 4, 테두리 0.7 점선 3/2
 const FONT = '"Noto Sans CJK KR", "Noto Sans KR", sans-serif';
 
-function overlay({ sub, ext }) {
+function overlay({ sub, ext, slots }) {
   const nb = NAME_BOX;
   let s = `<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="297mm" viewBox="0 0 210 297">`;
   // 제목: 원본 제목을 흰색으로 덮고 새로 씀 (네 귀퉁이 표식은 x 8~20, 190~202라 건드리지 않음)
@@ -30,6 +31,8 @@ function overlay({ sub, ext }) {
     s += `<text x="${nb.x0 + 4}" y="38.61" font-family='${FONT}' font-weight="700" font-size="3.6" fill="rgb(176,125,0)">내 차 이름</text>`;
     s += `<text x="${nb.x1 - 4}" y="38.61" text-anchor="end" font-family='${FONT}' font-weight="400" font-size="3" fill="rgb(176,125,0)">여기 쓴 글씨가 차 옆면에 그대로 들어가요</text>`;
     s += `<text x="105" y="51.1" text-anchor="middle" font-family='${FONT}' font-weight="700" font-size="5" fill="rgb(232,220,176)">크고 진하게 써요</text>`;
+    // 옆면 이름 자리 칸: 점선 두께(0.5mm)까지 흰색으로 덮음 (그 자리는 흰 차체라 그대로 '그리는 곳'이 됨)
+    for (const [x0, y0, x1, y1] of slots) s += `<rect x="${x0 - 0.6}" y="${y0 - 0.6}" width="${x1 - x0 + 1.2}" height="${y1 - y0 + 1.2}" fill="#fff"/>`;
   }
   return s + '</svg>';
 }
