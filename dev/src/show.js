@@ -273,6 +273,40 @@ function showArrival(m, painted) {
   arriveNow = m.id;
   confetti();
 }
+// 달리는 차(관람객이 만든 차)를 누르면: 큰 QR로 '내 차 가져가기' (예시 차는 안 열림). 화면을 누르거나 20초 지나면 닫힘
+const PICK_MS = 20000;
+let pickTimer = 0, pickedAt = 0;
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function carAt(ev) {
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const real = realCars();
+  const hit = ray.intersectObjects(real.map((c) => c.obj), true)[0];
+  if (!hit) return null;
+  return real.find((c) => { let o = hit.object; while (o) { if (o === c.obj) return true; o = o.parent; } return false; }) || null;
+}
+function showPick(c) {
+  try { $('pickShot').src = carSnapshot(c.painted, { w: 640, h: 450 }); } catch (e) { $('pickShot').removeAttribute('src'); }
+  const who = $('pickWho'); who.innerHTML = '';
+  if (c.painted.nameCanvas) { const im = document.createElement('img'); im.src = c.painted.nameCanvas.toDataURL('image/png'); im.alt = '차 이름'; who.appendChild(im); }
+  const sp = document.createElement('span'); sp.textContent = c.painted.nameCanvas ? vehicleName(c.painted.vehicle) : `멋진 ${vehicleName(c.painted.vehicle)}`; who.appendChild(sp);
+  $('pickQr').innerHTML = qrSvg(carPageUrl(c.id));
+  $('pick').hidden = false; pickedAt = performance.now();
+  requestAnimationFrame(() => $('pick').classList.add('on'));
+  clearTimeout(pickTimer); pickTimer = setTimeout(hidePick, PICK_MS);
+}
+function hidePick() {
+  clearTimeout(pickTimer);
+  $('pick').classList.remove('on');
+  setTimeout(() => { if (!$('pick').classList.contains('on')) $('pick').hidden = true; }, 350);
+}
+$('pick').addEventListener('pointerdown', () => { if (performance.now() - pickedAt > 400) hidePick(); });
+canvas.addEventListener('pointerdown', (ev) => {
+  if (!$('pick').hidden || egg.active() || !$('adminModal').hidden || !$('pinModal').hidden) return;
+  const c = carAt(ev);
+  if (c) showPick(c);
+});
 function hideArrival() { $('arrive').classList.remove('on'); arriveNow = null; }
 function confetti() {
   const cols = ['#e0526b', '#f3c623', '#1fbdc6', '#276fb7', '#76c26a', '#f59a3c'];
@@ -358,7 +392,7 @@ document.addEventListener('visibilitychange', keepAwake);
 canvas.addEventListener('click', () => { if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); });
 
 // 숨은 기능: 오른쪽 아파트 3번 터치 → 직원이 나와 손 흔들고 크레딧
-const egg = makeEgg({ scene, camera, canvas, viewHalf: () => viewHalf, busy: () => !!arriveNow || arriving || !$('adminModal').hidden || !$('pinModal').hidden });
+const egg = makeEgg({ scene, camera, canvas, viewHalf: () => viewHalf, busy: () => !!arriveNow || !$('pick').hidden || arriving || !$('adminModal').hidden || !$('pinModal').hidden });
 window.addEventListener('resize', resize);
 resize();
 let last = performance.now(), lastSky = -1e9, skyNow = {}, lastEgg = performance.now();
