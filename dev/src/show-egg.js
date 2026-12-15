@@ -19,7 +19,11 @@ export function parseCredits(text) {
   for (const raw of String(text).replace(/\r/g, '').split('\n')) {
     const s = raw.trim();
     if (s.startsWith('//')) continue;
-    if (!s) { if (out.length && out[out.length - 1].t !== 'gap') out.push({ t: 'gap' }); continue; }
+    if (!s) { // 빈 줄: 띄우기. 여러 줄이면 그만큼 더 (n = 빈 줄 수)
+      const last = out[out.length - 1];
+      if (last && last.t === 'gap') last.n++; else if (last) out.push({ t: 'gap', n: 1 });
+      continue;
+    }
     if (s.startsWith('## ')) out.push({ t: 'h', s: s.slice(3).trim() });
     else if (s.startsWith('# ')) out.push({ t: 'title', s: s.slice(2).trim() });
     else out.push({ t: 'name', s });
@@ -102,8 +106,9 @@ export function makeEgg({ scene, camera, canvas, viewHalf, busy }) {
     const list = credits && credits.length ? credits : parseCredits(FALLBACK);
     for (const [i, it] of list.entries()) {
       const el = document.createElement(it.t === 'title' ? 'h2' : it.t === 'h' ? 'h3' : 'p');
-      if (it.t === 'gap') el.className = 'gap'; else el.textContent = it.s;
-      if (it.t === 'title' && i > 0) el.className = 'end'; // 첫 제목 말고 뒤에 나오는 큰 제목(맺음말): 조금 작게, 위로 더 띄움
+      if (it.t === 'gap') { el.className = 'gap'; el.style.height = `${1.6 * it.n}em`; } else el.textContent = it.s;
+      // 첫 제목 말고 뒤에 나오는 큰 제목(맺음말): 조금 작게, 위로 더 띄움. 바로 앞 줄도 큰 제목이면 이어지는 줄(붙여서)
+      if (it.t === 'title' && i > 0) el.className = list[i - 1].t === 'title' ? 'end cont' : 'end';
       roll.appendChild(el);
     }
     overlay.hidden = false; openedAt = performance.now();
