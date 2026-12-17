@@ -23,6 +23,18 @@
   .layer img { position: absolute; max-width: none; transition: opacity 1s linear; }
   #bg { z-index: 1; }
   #fg { z-index: 2; }
+  /* 날씨·장식 (show-decor.js): 흐린 하늘, 날리는 눈·빗줄기, 크리스마스 '사진 느낌' (가장자리 어둡게 + 따뜻한 색 + 필름 알갱이 + 빛 번짐) */
+  #overcast { position: fixed; inset: 0; opacity: 0; pointer-events: none; }
+  #wx { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
+  #photo { position: fixed; inset: 0; z-index: 2; pointer-events: none; opacity: 0;
+    background: radial-gradient(ellipse 75% 70% at 50% 46%, rgba(0,0,0,0) 58%, rgba(45,22,6,.42) 100%), linear-gradient(180deg, rgba(255,196,128,.10), rgba(255,160,90,.14)); }
+  #photo::before { content: ""; position: absolute; inset: -40px; opacity: .16; mix-blend-mode: overlay; animation: grain .5s steps(4) infinite;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+  #photo::after { content: ""; position: absolute; inset: 0; mix-blend-mode: screen; opacity: .4;
+    background: radial-gradient(circle at 4% 8%, rgba(255,150,70,.55), rgba(255,150,70,0) 32%), radial-gradient(circle at 98% 96%, rgba(255,210,150,.35), rgba(255,210,150,0) 26%); }
+  @keyframes grain { 0% { transform: translate(0, 0); } 25% { transform: translate(-17px, 9px); } 50% { transform: translate(11px, -14px); } 75% { transform: translate(-6px, 19px); } }
+  .btn.toggle { min-width: 9.5em; }
+  .btn.toggle.on { background: var(--c-301); color: #fff; }
 
   .show-head { position: fixed; top: 2.2vh; left: 2.4vw; display: flex; align-items: center; gap: 14px; z-index: 3; }
   .show-head h1 { font-size: clamp(1.4rem, 2.6vw, 2.6rem); font-weight: 850; letter-spacing: -0.03em; color: #0b3a6e; text-shadow: 0 2px 0 rgba(255,255,255,.7); }
@@ -99,12 +111,15 @@
 </head>
 <body>
 <div id="sky"></div>
+<div id="overcast"></div>
 <canvas id="stars"></canvas>
 <div id="sunDisc"></div>
 <div id="clouds"></div>
 <div class="layer" id="bg"></div>
 <canvas id="view"></canvas>
 <div class="layer" id="fg"></div>
+<canvas id="wx"></canvas>
+<div id="photo"></div>
 <header class="show-head" hidden><span class="count" id="count"></span></header>
 <p class="show-note" id="note" hidden></p>
 <div class="pick" id="pick" hidden><div class="card">
@@ -131,6 +146,7 @@
 <div class="modal" id="adminModal" hidden>
   <div class="panel glass solid">
     <div class="row" style="justify-content:space-between"><h2>올라온 차 (최근 <span id="adminN">0</span>대)</h2><div class="row"><button class="btn danger" id="adminClear">모두 지우기</button><button class="btn primary" id="adminClose">닫기</button></div></div>
+    <div class="row decor-row"><b>날씨·장식</b><div class="row" id="decorBtns"></div><span style="font-size:.85rem;color:var(--fg-3)">눈과 비는 하나만 켜져요. 이 모니터에 저장돼요.</span></div>
     <p class="err" id="adminErr"></p>
     <div class="cars" id="adminCars"></div>
     <p class="muted" style="margin:0;font-size:.85rem;color:var(--fg-3)">지우면 모니터와 집에서 보기 페이지에서 바로 사라져요. 차는 올라온 뒤 7일이 지나면 저절로 지워져요.</p>
