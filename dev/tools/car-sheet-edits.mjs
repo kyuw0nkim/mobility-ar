@@ -44,6 +44,6 @@ export const TEXT_EDITS = [
   { page: 'ext', re: /^여기에 자유롭게 그려요/, text: '', bg: 'none' },
   { page: 'int', re: /^(실내|짐칸) \(위에서/, text: '실내 (위에서 내려다본 모습)', weight: 700, color: '#333' },
   ...Object.entries(INT_DESC).map(([vehicle, text]) => ({ page: 'int', vehicle, re: /^(앞뒤 구분 없이|운전대가 없는|무엇을 싣고)/, text, color: '#666' })),
-  { page: 'int', re: /^우리 .*(인가요|나요)\?$/, text: '우리 PBV는 누구를, 무엇을 위한 차인가요?', weight: 700, color: '#333' },
+  { page: 'int', re: /^우리 .*(인가요|나요)\?$/, text: '우리 PBV는 누구를, 무엇을 위한 차인가요?', weight: 700, color: '#333', bg: 'rgb(244,248,255)' },
   { page: 'int', re: /^예\)/, text: '', bg: 'rgb(244,248,255)' },
 ];
