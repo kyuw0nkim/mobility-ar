@@ -137,6 +137,26 @@
   }
   /* 미리보기 */
   /* 달리기 끝: 내 차 자랑하기 */
+  /* AR 처음 안내 팝업: 뒤의 카메라 화면이 보이게 흐리지 않음 */
+  .ar-intro { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(20,28,38,.35); z-index: 20; padding: 16px; }
+  .ar-intro-card { padding: 28px 30px 24px; width: min(480px, 92vw); text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .ar-intro-card h2 { font-size: 1.6rem; }
+  .ar-intro-card p { margin: 0; font-size: 1.08rem; line-height: 1.55; color: var(--fg-2); }
+  .ar-intro-card .btn { width: 100%; }
+  .ar-intro-pic { display: flex; gap: 46px; padding: 16px 26px; border: 3px dashed var(--c-646); border-radius: 14px; }
+  .ar-intro-pic i { width: 46px; height: 46px; background: #111; outline: 6px solid #fff; box-shadow: 0 0 0 7px rgba(0,0,0,.15); }
+  .ar-intro-pic.one i + i { display: none; }
+  /* 달리기 전 가로로 돌리기: AR이 켜지면 크롬이 그때 방향으로 화면을 잠가서, 세로면 먼저 돌려 달라고 함 */
+  .rotate-card { padding: 30px 32px 26px; width: min(440px, 92vw); text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .rotate-card h2 { font-size: 1.6rem; }
+  .rotate-card p { margin: 0; font-size: 1.08rem; line-height: 1.55; color: var(--fg-2); }
+  .rotate-card .btn { width: 100%; }
+  .rotate-icon { width: 64px; height: 96px; margin: 6px 0 10px; border: 5px solid var(--c-301); border-radius: 12px; position: relative; animation: rotate-hint 2.4s ease-in-out infinite; }
+  .rotate-icon::after { content: ''; position: absolute; left: 50%; bottom: 5px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--c-301); }
+  .rotate-ready .rotate-icon { animation: none; transform: rotate(-90deg); border-color: var(--c-319); }
+  .rotate-ready .rotate-icon::after { background: var(--c-319); }
+  @keyframes rotate-hint { 0%, 25% { transform: rotate(0); } 55%, 85% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
+  @media (prefers-reduced-motion: reduce) { .rotate-icon { animation: none; } }
   .brag-screen { position: fixed; inset: 0; display: flex; padding: 20px 28px; z-index: 6; overflow: auto; }
   .brag-main { flex: 1; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(280px, 1fr); gap: 24px; align-items: center; }
   .brag-car { position: relative; border-radius: 24px; overflow: hidden; min-height: 320px; height: 100%; max-height: 80vh; display: grid; place-items: center; }
@@ -342,11 +362,31 @@
   </main>
 </div>
 
+<!-- ───── 달리기 전: 가로로 돌리기 ───── -->
+<div id="rotate" class="modal-backdrop" hidden lang="ko">
+  <div class="rotate-card glass solid" role="dialog" aria-labelledby="rotateTitle">
+    <div class="rotate-icon" aria-hidden="true"></div>
+    <h2 id="rotateTitle">태블릿을 가로로 돌려 주세요</h2>
+    <p id="rotateSub">가로로 들면 내 차가 달리는 모습을<br>더 넓게 볼 수 있어요.</p>
+    <button class="btn primary xl" id="btnRotateGo" disabled>달리기 시작</button>
+    <button class="btn ghost" id="btnRotateStay">세로로 그냥 달리기</button>
+  </div>
+</div>
+
 <!-- ───── AR 화면 위 층 ───── -->
 <div id="ui" hidden lang="ko">
   <canvas id="dbg" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></canvas>
   <div id="aim" hidden><i></i></div>
   <div id="status" class="guide glass solid">-</div>
+  <!-- AR에 들어오면 처음 한 번: 표식 2개를 같이 비추라는 안내 (내 차가 나타나거나 [알겠어요]를 누르면 닫힘) -->
+  <div id="arIntro" class="ar-intro" hidden data-noselect>
+    <div class="ar-intro-card glass solid" role="dialog" aria-labelledby="arIntroTitle">
+      <div class="ar-intro-pic" aria-hidden="true"><i></i><i></i></div>
+      <h2 id="arIntroTitle">검은 네모 표식 2개를 함께 비춰 주세요</h2>
+      <p id="arIntroSub">도로 가장자리에 붙은 검은 네모 표식 2개가<br>화면에 같이 들어오게 담아요. 알아보면 내 차가 나타나요.</p>
+      <button class="btn primary xl" id="btnArIntro">알겠어요</button>
+    </div>
+  </div>
   <div class="corner-left admin-only"><span class="admin-badge">관리자 모드</span><span class="debug-line" id="debug"></span></div>
   <div class="corner">
     <button class="btn ghost small visitor-only" id="btnRealignV" title="차가 도로에서 벗어나 보이면 눌러요">위치 다시 맞추기</button>
