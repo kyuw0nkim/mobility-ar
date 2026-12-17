@@ -4,6 +4,7 @@
 // (줄인 JPEG에서 다시 오리면 흐릿하고 가장자리가 지저분해서. 예전에 올린 차는 이름 그림이 없어 사진에서 다시 오려 냄).
 import qrcode from 'qrcode-generator';
 import { paintCar, newCanvas } from './car-paint.js';
+import { setResearch } from './research.js';
 
 export const API = 'api/show';
 const SEND_SCALE = 0.75; // 도안 사진을 3px/mm로 줄여 보냄 (한 장 약 60~120KB)
@@ -21,7 +22,12 @@ async function getJson(url, { timeout = 6000 } = {}) {
 
 // 서버가 준비됐는지 (저장소 연결 전이면 503, 정적 서버면 404·JSON 아님)
 export async function showAvailable() {
-  try { const r = await getJson(`${API}?a=list`, { timeout: 4000 }); return r.ok && !!r.json && Array.isArray(r.json.cars); } catch (e) { return false; }
+  try {
+    const r = await getJson(`${API}?a=list`, { timeout: 4000 });
+    const ok = r.ok && !!r.json && Array.isArray(r.json.cars);
+    if (ok) setResearch(r.json.research === true); // 연구용 기록을 켰는지 (서버 RESEARCH_KEEP)
+    return ok;
+  } catch (e) { return false; }
 }
 
 export function deviceId() {
@@ -42,10 +48,18 @@ function pageJpeg(cv) {
   return o.toDataURL('image/jpeg', 0.86);
 }
 
-// snap: {vehicle, ext: 캔버스|null, int: 캔버스|null} → {id}
-export async function sendCar(snap) {
+function carBody(snap, extra) {
   const nm = snap.painted && snap.painted.nameCanvas;
-  const body = JSON.stringify({ vehicle: snap.vehicle, ext: pageJpeg(snap.ext), int: pageJpeg(snap.int), name: nm ? nm.toDataURL('image/png') : null, dev: deviceId() });
+  return JSON.stringify({ vehicle: snap.vehicle, ext: pageJpeg(snap.ext), int: pageJpeg(snap.int), name: nm ? nm.toDataURL('image/png') : null, dev: deviceId(), ...extra });
+}
+
+// snap: {vehicle, ext: 캔버스|null, int: 캔버스|null} → {id}
+// research: {sid: 관람 기록 번호, rid: 미리보기 때 보관한 번호} (연구용 기록이 켜졌을 때만. 서버가 보관함의 차와 관람 기록·퍼레이드 차를 이음)
+export async function sendCar(snap, research = null) {
+  const body = carBody(snap, {
+    ...(research && research.sid ? { sid: research.sid } : {}),
+    ...(research && research.rid ? { rid: research.rid } : {}),
+  });
   const ac = new AbortController();
   const t = setTimeout(() => ac.abort(), 20000);
   try {
@@ -56,13 +70,26 @@ export async function sendCar(snap) {
   } finally { clearTimeout(t); }
 }
 
+// 연구용: 찍은 차를 보관함에만 (자랑하기를 안 해도). → 보관 번호 rid, 실패·꺼짐·상한이면 null (관람에는 영향 없음)
+export async function keepCar(snap, sid) {
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), 20000);
+  try {
+    const r = await fetch(`${API}?a=keep`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: carBody(snap, sid ? { sid } : {}), signal: ac.signal });
+    const j = await r.json().catch(() => ({}));
+    return r.ok && j.rid ? j.rid : null;
+  } catch (e) { return null; } finally { clearTimeout(t); }
+}
+
 export async function listCars(since = null) {
   const r = await getJson(`${API}?a=list${since !== null ? `&since=${since}` : ''}`);
   if (!r.ok || !r.json) throw new Error(r.json && r.json.error || `HTTP ${r.status}`);
+  if ('research' in r.json) setResearch(r.json.research === true);
   return r.json;
 }
 export async function carInfo(id) {
   const r = await getJson(`${API}?a=car&id=${encodeURIComponent(id)}`);
+  if (r.json && 'research' in r.json) setResearch(r.json.research === true);
   return r;
 }
 export async function adminCall(a, body) {

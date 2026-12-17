@@ -4,6 +4,7 @@
 //  - 크레딧 글: parade/credits.txt (사이트 맨 위 parade/ 폴더. GitHub에서 이 파일만 고치면 바로 바뀜)
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { postLog } from './research.js';
 
 const DIR = 'parade/';
 // 오른쪽 아파트들 (parade_bg.py props()와 같은 자리: 가운데 x·y, 폭, 높이; 깊이 10, 옥상 +3)
@@ -95,6 +96,7 @@ export function makeEgg({ scene, camera, canvas, viewHalf, busy }) {
   const bubble = $('eggBubble'), overlay = $('credits'), roll = $('creditsRoll');
   function start() {
     if (state !== 'idle' || !J || busy()) return false;
+    postLog({ k: 'show', ev: 'credits' }); // 연구용 기록 (켰을 때만): 숨은 크레딧을 찾음
     xT = viewHalf() * 0.66; x = xT + 22;
     state = 'walkIn'; t = 0;
     holder.visible = true;

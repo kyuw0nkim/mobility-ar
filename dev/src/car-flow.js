@@ -10,6 +10,8 @@ import { CAR_TEMPLATES } from './car-templates.js';
 import { paintCar } from './car-paint.js';
 import { makeDrawnCar, carEnvironment } from './car-model.js';
 import { disposeObject } from './scene.js';
+import { visit, researchOn } from './research.js'; // 연구용 관람 기록 (켜졌을 때만)
+import { keepCar } from './show-client.js';
 
 const $ = (id) => document.getElementById(id);
 const DET_W = 960; // 찾기용 축소 영상 폭
@@ -97,12 +99,14 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     last = null; steady = 0; prevCenters = null; busy = false; lastKey = null;
     shownCorners = null; showCorners([], false);
     showProgress(); clearOverlay();
+    visit.ev('scanOpen');
     if (!ensureDetector()) { guide('표식을 알아보는 기능을 불러오지 못했어요', '[도안 없이 기본 차로]로 계속할 수 있어요'); return; }
     guide('카메라를 켜는 중이에요…', '잠깐만 기다려 주세요');
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
     } catch (e) {
       stream = null;
+      visit.ev('camFail');
       guide('카메라를 열 수 없어요', '카메라 사용을 허용했는지 확인해 주세요\n[도안 없이 기본 차로]로 계속할 수도 있어요');
       return;
     }
@@ -197,7 +201,9 @@ export function createCarFlow({ getAR, onRun, onBack }) {
   }
   // 한 장을 받음: 다른 차 도안이면 새로 시작. 두 장이 다 모이면 미리보기
   async function addPage(vehicle, page, cv) {
+    visit.ev('page', `${vehicle}-${page}`);
     if (scan.vehicle && scan.vehicle !== vehicle) {
+      visit.ev('switch');
       scan = { vehicle: null, ext: null, int: null };
       guide(`${CAR_TEMPLATES[vehicle].name} 도안으로 새로 시작해요`, '', true);
     }
@@ -206,10 +212,20 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     if (scan.ext && scan.int) await finish();
     else idleGuide();
   }
+  let keep = null; // 연구용 보관 (Promise → rid|null)
   async function finish() {
     const vehicle = scan.vehicle || DEFAULT_VEHICLE;
     guide('나만의 차를 만드는 중이에요…', '잠깐만 기다려 주세요', true);
     painted = await paintCar(vehicle, { ext: scan.ext, int: scan.int });
+    visit.set('vehicle', vehicle);
+    visit.set('own', !!(scan.ext || scan.int)); // 내 도안으로 만든 차인가 (아니면 기본 차)
+    visit.set('pages', ['ext', 'int'].filter((p) => scan[p]));
+    // 연구용: 찍은 차는 [자랑하기]를 안 해도 보관함에 (다시 찍으면 그 차도 따로). 기다리지 않음
+    keep = null;
+    if (researchOn() && visit.sid && (scan.ext || scan.int)) { // 관리자 시험(관람 기록 없음)은 빼고
+      const snap = { vehicle, ext: scan.ext, int: scan.int, painted };
+      keep = keepCar(snap, visit.sid).then((rid) => { if (rid) visit.ev('kept', rid); return rid; });
+    }
     close();
     openPreview(!!(scan.ext || scan.int));
   }
@@ -218,6 +234,7 @@ export function createCarFlow({ getAR, onRun, onBack }) {
   function openPreview(scanned) {
     $('start').hidden = true; $('scan').hidden = true; $('preview').hidden = false;
     const v = CAR_TEMPLATES[painted.vehicle];
+    visit.ev('preview', scanned ? 1 : 0);
     $('previewTitle').textContent = scanned ? `나만의 ${v.name} 완성!` : `기본 ${v.name}${josa(v.name, '으로', '로')} 달려요`;
     $('goMsg').textContent = '';
     $('previewSteps').innerHTML = stepperHtml([scan.ext ? 'done' : 'todo', scan.int ? 'done' : 'todo', 'current']);
@@ -294,13 +311,13 @@ export function createCarFlow({ getAR, onRun, onBack }) {
   function closePreview() { stopPreview3D(); $('previewCanvas').parentElement.style.background = ''; $('preview').hidden = true; }
 
   // ── 버튼 ──
-  $('scanShot').onclick = () => capture();
-  $('scanSkip').onclick = async () => { if (busy) return; busy = true; try { await finish(); } finally { busy = false; } };
-  $('scanBack').onclick = () => { close(); $('start').hidden = false; onBack(); };
-  $('btnRescan').onclick = () => { closePreview(); open(); };
-  $('btnInside').onclick = () => { if (pv) { pv.target = pv.target > 0.5 ? 0 : 1; setInsideButton(); } };
-  $('btnGo').onclick = () => onRun();
-  $('previewBack').onclick = () => { closePreview(); $('start').hidden = false; onBack(); };
+  $('scanShot').onclick = () => { visit.count('shotBtn'); capture(); };
+  $('scanSkip').onclick = async () => { if (busy) return; busy = true; visit.ev(captured().length ? 'onePage' : 'default'); try { await finish(); } finally { busy = false; } };
+  $('scanBack').onclick = () => { close(); $('start').hidden = false; onBack('scanBack'); };
+  $('btnRescan').onclick = () => { visit.ev('rescan'); closePreview(); open(); };
+  $('btnInside').onclick = () => { if (pv) { visit.count('previewInside'); pv.target = pv.target > 0.5 ? 0 : 1; setInsideButton(); } };
+  $('btnGo').onclick = () => { visit.ev('go'); onRun(); };
+  $('previewBack').onclick = () => { closePreview(); $('start').hidden = false; onBack('previewBack'); };
 
   return {
     open,
@@ -312,7 +329,7 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     resume() { if (!$('preview').hidden && !pv && painted) { $('previewCanvas').parentElement.style.background = ''; startPreview3D(); } },
     reset() { painted = null; scan = { vehicle: null, ext: null, int: null }; },
     // 내 차 자랑하기용: 스캔한 도안 사진(없으면 null: 기본 차로 달린 것)
-    snapshot() { return painted && (scan.ext || scan.int) ? { vehicle: painted.vehicle, ext: scan.ext, int: scan.int, painted } : null; },
+    snapshot() { return painted && (scan.ext || scan.int) ? { vehicle: painted.vehicle, ext: scan.ext, int: scan.int, painted, keep } : null; },
     // 시험용: 사진(ImageData) 한 장으로 바로 스캔
     async scanImageData(img) {
       if (!ensureDetector()) return { ok: false };

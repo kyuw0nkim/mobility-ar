@@ -13,6 +13,7 @@ import { listCars, paintFromServer, carPageUrl, qrSvg, adminCall, API } from './
 import { carSnapshot } from './car-snapshot.js';
 import { makeBackdrop, makeClock, CAM } from './show-backdrop.js';
 import { makeEgg } from './show-egg.js';
+import { postLog } from './research.js';
 import { makeDecor, DECORS } from './show-decor.js';
 
 const $ = (id) => document.getElementById(id);
@@ -296,6 +297,7 @@ function showPick(c) {
   if (c.painted.nameCanvas) { const im = document.createElement('img'); im.src = c.painted.nameCanvas.toDataURL('image/png'); im.alt = '차 이름'; who.appendChild(im); }
   const sp = document.createElement('span'); sp.textContent = c.painted.nameCanvas ? vehicleName(c.painted.vehicle) : `멋진 ${vehicleName(c.painted.vehicle)}`; who.appendChild(sp);
   $('pickQr').innerHTML = qrSvg(carPageUrl(c.id));
+  postLog({ k: 'show', ev: 'pick', car: c.id }); // 연구용 기록 (켰을 때만): 퍼레이드에서 이 차를 눌렀음
   $('pick').hidden = false; pickedAt = performance.now();
   requestAnimationFrame(() => $('pick').classList.add('on'));
   clearTimeout(pickTimer); pickTimer = setTimeout(hidePick, PICK_MS);
