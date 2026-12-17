@@ -11,6 +11,7 @@ OUT = args[0] if args else 'out'
 FONT_BOLD = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../node_modules/pretendard/dist/public/static/alternative/Pretendard-ExtraBold.ttf')
 STEP = int(args[1]) if len(args) > 1 else 4
 FINAL = '--final' in sys.argv
+SCENE_ONLY = '--scene-only' in sys.argv  # 장면만 만들고 렌더·저장 안 함 (decor_bg.py가 이 장면 위에 장식을 얹을 때)
 TIME = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--time=')), 'day')
 # 시간대: 해(방향·색·세기), 하늘빛(주변광), 노출, 불빛(창·가로등·건물 조명) 세기
 TIMES = {
@@ -544,9 +545,10 @@ steps = [ground_and_road, raim, mountains, props]
 for i, fn in enumerate(steps[:STEP]):
     fn()
     if i == len(steps) - 1 and not os.environ.get('NOHAZE'): add_haze()
-    if not FINAL:
+    if not FINAL and not SCENE_ONLY:
         render(os.path.join(OUT, f'step-{i + 1}.png'), 960, 540, 24)
 if FINAL:
     write_outputs()
-bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(os.path.join(OUT, 'parade_bg.blend')))
-print('done', OUT)
+if not SCENE_ONLY:
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(os.path.join(OUT, 'parade_bg.blend')))
+    print('done', OUT)

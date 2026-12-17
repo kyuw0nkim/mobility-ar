@@ -23,6 +23,11 @@
   .layer img { position: absolute; max-width: none; transition: opacity 1s linear; }
   #bg { z-index: 1; }
   #fg { z-index: 2; }
+  /* 날씨·장식 (show-decor.js): 흐린 하늘, 날리는 눈·빗줄기 */
+  #overcast { position: fixed; inset: 0; opacity: 0; pointer-events: none; }
+  #wx { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
+  .btn.toggle { min-width: 9.5em; }
+  .btn.toggle.on { background: var(--c-301); color: #fff; }
 
   .show-head { position: fixed; top: 2.2vh; left: 2.4vw; display: flex; align-items: center; gap: 14px; z-index: 3; }
   .show-head h1 { font-size: clamp(1.4rem, 2.6vw, 2.6rem); font-weight: 850; letter-spacing: -0.03em; color: #0b3a6e; text-shadow: 0 2px 0 rgba(255,255,255,.7); }
@@ -99,12 +104,14 @@
 </head>
 <body>
 <div id="sky"></div>
+<div id="overcast"></div>
 <canvas id="stars"></canvas>
 <div id="sunDisc"></div>
 <div id="clouds"></div>
 <div class="layer" id="bg"></div>
 <canvas id="view"></canvas>
 <div class="layer" id="fg"></div>
+<canvas id="wx"></canvas>
 <header class="show-head" hidden><span class="count" id="count"></span></header>
 <p class="show-note" id="note" hidden></p>
 <div class="pick" id="pick" hidden><div class="card">
@@ -131,6 +138,7 @@
 <div class="modal" id="adminModal" hidden>
   <div class="panel glass solid">
     <div class="row" style="justify-content:space-between"><h2>올라온 차 (최근 <span id="adminN">0</span>대)</h2><div class="row"><button class="btn danger" id="adminClear">모두 지우기</button><button class="btn primary" id="adminClose">닫기</button></div></div>
+    <div class="row decor-row"><b>날씨·장식</b><div class="row" id="decorBtns"></div><span style="font-size:.85rem;color:var(--fg-3)">눈과 비는 하나만 켜져요. 이 모니터에 저장돼요.</span></div>
     <p class="err" id="adminErr"></p>
     <div class="cars" id="adminCars"></div>
     <p class="muted" style="margin:0;font-size:.85rem;color:var(--fg-3)">지우면 모니터와 집에서 보기 페이지에서 바로 사라져요. 차는 올라온 뒤 7일이 지나면 저절로 지워져요.</p>

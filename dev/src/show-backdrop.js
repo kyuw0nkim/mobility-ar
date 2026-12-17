@@ -101,12 +101,20 @@ export function makeBackdrop({ scene, renderer, camera }) {
   }
 
   let box = { left: 0, top: 0, width: 1, height: 1 };
+  // 배경 그림과 같은 자리·크기로 겹치는 그림 (날씨·장식 겹: show-decor.js). src는 처음 보일 때 넣음
+  const extra = [];
+  function fit(im) { Object.assign(im.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` }); }
+  function addImage(layerId, src) {
+    const im = new Image(); im.decoding = 'async'; im.alt = ''; im.dataset.src = src; im.style.opacity = '0';
+    $(layerId).appendChild(im); extra.push(im); fit(im);
+    return im;
+  }
   // 화면 크기에 맞춰 그림 자리·카메라 화각 (그림 가운데 = 화면 가운데, 세로를 꽉 채우고 넘치는 양옆은 잘림)
   function resize(w, h) {
     const scale = Math.max(1, (w / h) / ASPECT); // 화면이 그림보다 더 넓으면 키워서 위아래를 자름
     const height = h * scale, width = height * ASPECT;
     box = { left: (w - width) / 2, top: (h - height) / 2, width, height };
-    for (const im of [...bg, ...fg]) Object.assign(im.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${width}px`, height: `${height}px` });
+    for (const im of [...bg, ...fg, ...extra]) fit(im);
     camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(TAN / scale));
     camera.updateProjectionMatrix();
     // 노을 해: 빛이 왼쪽에서 오므로 왼쪽 산 사이로 반쯤 걸치게 (그림 좌표 x 27%, y 20%)
@@ -150,5 +158,5 @@ export function makeBackdrop({ scene, renderer, camera }) {
     document.getElementById('clouds').style.opacity = String(1 - 0.85 * (w.night || 0));
     document.body.classList.toggle('night', (w.night || 0) > 0.5);
   }
-  return { resize, apply };
+  return { resize, apply, addImage, sun, hemi };
 }
