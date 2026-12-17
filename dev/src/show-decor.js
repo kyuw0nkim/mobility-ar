@@ -3,7 +3,7 @@
 //    parade/decor-<장식>-<bg|fg>-<때>.webp 를 배경 그림 바로 위(bg)·앞 나무 위(fg)에 얹고, 시간대 무게에 맞춰 같이 바꿔 낀다
 //  - 날리는 눈·빗줄기·빗방울 튀김은 맨 앞 2D 캔버스(#wx), 비 올 때는 화면을 흐리고 어둡게
 //  - 크리스마스: 트리·전구 줄 전구가 반짝이고(밤에 더 밝게), 루돌프(parade/reindeer.glb, tools/blender/reindeer.py)가
-//    차들 사이에 끼어 길을 따라 걷는다. 화면은 따뜻한 색·가장자리 어둡게·필름 알갱이로 사진처럼
+//    차들 사이에 끼어 길을 따라 걷는다
 //  - 고른 것은 이 모니터(브라우저)에 저장돼 새로 고침해도 유지. 주소 ?decor=snow,xmas 로도 켤 수 있음 (?decor=none 끄기)
 //  - 눈과 비는 함께 켜지지 않음 (하나를 켜면 다른 것은 꺼짐). 크리스마스는 눈·비와 같이 켤 수 있음
 import * as THREE from 'three';
@@ -145,7 +145,7 @@ export function makeDecor({ scene, backdrop, params, addWalker, removeWalker }) 
     m.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     const obj = new THREE.Group(); obj.add(m); obj.scale.setScalar(DEER_SIZE);
     const J = {};
-    for (const n of ['body', 'neck', 'tail', 'legFL', 'legFR', 'legBL', 'legBR']) J[n] = m.getObjectByName(n);
+    for (const n of ['body', 'neck', 'tail', 'legFL', 'legFR', 'legBL', 'legBR', 'kneeFL', 'kneeFR', 'kneeBL', 'kneeBR']) J[n] = m.getObjectByName(n);
     for (const n of Object.keys(J)) if (J[n]) J[n].userData.p0 = J[n].position.clone();
     deer = { obj, J, phase: 0, entry: addWalker(obj, { initial }) };
   }
@@ -170,25 +170,27 @@ export function makeDecor({ scene, backdrop, params, addWalker, removeWalker }) 
     deer.phase += dt * (2.2 + v * 0.9);
     const p = deer.phase, J = deer.J, a = 0.5 * walk;
     // Blender y축(좌우) 둘레 = glTF z축 둘레 -θ. 대각선 다리끼리 같이
-    J.legFL.rotation.z = -Math.sin(p) * a; J.legBR.rotation.z = -Math.sin(p) * a;
-    J.legFR.rotation.z = Math.sin(p) * a; J.legBL.rotation.z = Math.sin(p) * a;
+    // 무릎: 다리를 앞으로 내딛는 동안(발이 앞으로 가는 반 박자) 굽힘. 앞다리는 발이 뒤로, 뒷다리는 발이 앞으로 접힘
+    const legs = [['FL', 1, 1], ['BR', 1, -1], ['FR', -1, 1], ['BL', -1, -1]];
+    for (const [n, side, knee] of legs) {
+      J[`leg${n}`].rotation.z = -side * Math.sin(p) * a;
+      const lift = Math.max(0, -side * Math.cos(p)); // 앞으로 내딛는 중
+      J[`knee${n}`].rotation.z = -knee * lift * 0.9 * walk;
+    }
     J.body.position.y = J.body.userData.p0.y + Math.abs(Math.cos(p)) * 0.12 * walk;
     J.neck.rotation.z = 0.08 * Math.sin(p * 2) * walk + 0.05 * Math.sin(t * 1.3);
     J.tail.rotation.x = 0.35 * Math.sin(t * 9);
   }
 
-  // ---------- 화면 분위기 (비: 흐림, 눈: 조금 흐림, 크리스마스: 사진 느낌) ----------
-  const body = document.body;
+  // ---------- 화면 분위기 (비: 흐림, 눈: 조금 흐림) ----------
   function mood() {
-    const r = level.rain, s = level.snow, x = level.xmas;
+    const r = level.rain, s = level.snow;
     const br = 1 - 0.2 * r - 0.03 * s, sat = 1 - 0.3 * r - 0.1 * s;
     const f = `brightness(${br.toFixed(3)}) saturate(${sat.toFixed(3)})`;
     for (const id of ['bg', 'fg', 'view']) $(id).style.filter = r + s > 0.01 ? f : '';
     $('overcast').style.opacity = String(Math.max(0.78 * r, 0.45 * s) * (1 - 0.8 * (skyW.night || 0))); // 밤엔 원래 어두운 하늘 그대로
     $('overcast').style.background = r >= s ? 'linear-gradient(180deg, #6f7b88, #a4adb6 52%, #a4adb6)' : 'linear-gradient(180deg, #b9c6d3, #e3e9ef 52%, #e3e9ef)';
     $('clouds').style.filter = r + s > 0.01 ? `grayscale(${Math.max(r, s * 0.6).toFixed(2)}) brightness(${(1 - 0.25 * r).toFixed(2)})` : '';
-    $('photo').style.opacity = String(x);
-    body.classList.toggle('decor-xmas', x > 0.5);
   }
 
   // ---------- 매 프레임 ----------

@@ -23,16 +23,9 @@
   .layer img { position: absolute; max-width: none; transition: opacity 1s linear; }
   #bg { z-index: 1; }
   #fg { z-index: 2; }
-  /* 날씨·장식 (show-decor.js): 흐린 하늘, 날리는 눈·빗줄기, 크리스마스 '사진 느낌' (가장자리 어둡게 + 따뜻한 색 + 필름 알갱이 + 빛 번짐) */
+  /* 날씨·장식 (show-decor.js): 흐린 하늘, 날리는 눈·빗줄기 */
   #overcast { position: fixed; inset: 0; opacity: 0; pointer-events: none; }
   #wx { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
-  #photo { position: fixed; inset: 0; z-index: 2; pointer-events: none; opacity: 0;
-    background: radial-gradient(ellipse 75% 70% at 50% 46%, rgba(0,0,0,0) 58%, rgba(45,22,6,.42) 100%), linear-gradient(180deg, rgba(255,196,128,.10), rgba(255,160,90,.14)); }
-  #photo::before { content: ""; position: absolute; inset: -40px; opacity: .16; mix-blend-mode: overlay; animation: grain .5s steps(4) infinite;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
-  #photo::after { content: ""; position: absolute; inset: 0; mix-blend-mode: screen; opacity: .4;
-    background: radial-gradient(circle at 4% 8%, rgba(255,150,70,.55), rgba(255,150,70,0) 32%), radial-gradient(circle at 98% 96%, rgba(255,210,150,.35), rgba(255,210,150,0) 26%); }
-  @keyframes grain { 0% { transform: translate(0, 0); } 25% { transform: translate(-17px, 9px); } 50% { transform: translate(11px, -14px); } 75% { transform: translate(-6px, 19px); } }
   .btn.toggle { min-width: 9.5em; }
   .btn.toggle.on { background: var(--c-301); color: #fff; }
 
@@ -119,7 +112,6 @@
 <canvas id="view"></canvas>
 <div class="layer" id="fg"></div>
 <canvas id="wx"></canvas>
-<div id="photo"></div>
 <header class="show-head" hidden><span class="count" id="count"></span></header>
 <p class="show-note" id="note" hidden></p>
 <div class="pick" id="pick" hidden><div class="card">
