@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { makeDrawnCar, carEnvironment } from './car-model.js';
 import { CAR_TEMPLATES } from './car-templates.js';
 import { carInfo, paintFromServer } from './show-client.js';
-import { carSnapshot } from './car-snapshot.js';
+import { carPolaroid } from './car-polaroid.js';
 
 const $ = (id) => document.getElementById(id);
 const page = $('page');
@@ -60,11 +60,25 @@ async function main() {
   const up = () => { drag = null; idleSince = performance.now(); };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   $('inside').onclick = () => { target = target > 0.5 ? 0 : 1; $('inside').textContent = target ? '지붕 닫기' : '안쪽 보기'; };
-  $('save').onclick = () => {
-    const a = document.createElement('a');
-    a.href = carSnapshot(painted, { w: 1200, h: 860 });
-    a.download = `나만의-${vn}.png`;
-    a.click();
+  // 사진 저장: 폴라로이드 한 장 (날짜 = 전시에서 차를 만든 날)
+  $('save').onclick = async () => {
+    const b = $('save'); if (b.disabled) return;
+    b.disabled = true; b.textContent = '사진 만드는 중…';
+    try {
+      const blob = await carPolaroid(painted, { date: made, label: `나만의 ${vn}` });
+      const name = `RAIM-${meta.vehicle || 'car'}-${made.getFullYear()}${String(made.getMonth() + 1).padStart(2, '0')}${String(made.getDate()).padStart(2, '0')}.png`;
+      const file = new File([blob], name, { type: 'image/png' });
+      // 아이폰 등 내려받기가 어려운 곳은 공유 창(사진에 저장), 나머지는 바로 내려받기
+      const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      if (ios && navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file] }).catch(() => {});
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = name; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      }
+      window.__raimPolaroid = blob;
+    } finally { b.disabled = false; b.textContent = '사진 저장'; }
   };
   renderer.setAnimationLoop(() => {
     const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
