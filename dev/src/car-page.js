@@ -4,24 +4,29 @@ import { makeDrawnCar, carEnvironment } from './car-model.js';
 import { CAR_TEMPLATES } from './car-templates.js';
 import { carInfo, paintFromServer } from './show-client.js';
 import { carPolaroid } from './car-polaroid.js';
-import { postLog } from './research.js';
+import { postLog, randomId } from './research.js';
 
 const $ = (id) => document.getElementById(id);
 const page = $('page');
 const id = new URLSearchParams(location.search).get('id') || '';
-// 연구용 기록 (서버에서 켰을 때만): 이 페이지를 연 한 번 = 한 줄. 휴대폰을 알아보는 번호는 남기지 않음
-const homeLog = { k: 'home', car: id, at: Date.now(), n: {} };
-const t0 = performance.now();
-let homeSent = false;
-const countHome = (k) => { homeLog.n[k] = (homeLog.n[k] || 0) + 1; };
+// 연구용 기록 (서버에서 켰을 때만): 이 페이지를 연 한 번(hid) = 한 줄. 휴대폰을 알아보는 번호는 남기지 않음
+// 다른 앱으로 갔다 돌아올 수 있어서, 화면이 가려질 때마다 그때까지 쌓인 값(part 0, 1, …)을 보내고
+// 내려받기(research-export.mjs)가 hid마다 마지막 part만 씀
+const homeLog = { k: 'home', hid: randomId(), car: id, at: Date.now(), n: {}, dur: 0, part: 0 };
+let shownAt = performance.now(), dirty = true;
+const countHome = (k) => { homeLog.n[k] = (homeLog.n[k] || 0) + 1; dirty = true; };
 function sendHome() {
-  if (homeSent) return;
-  homeSent = true;
-  homeLog.dur = Math.round((performance.now() - t0) / 100) / 10;
-  postLog(homeLog, { beacon: true });
+  if (shownAt !== null) { homeLog.dur = Math.round((homeLog.dur + (performance.now() - shownAt) / 1000) * 10) / 10; shownAt = null; }
+  if (!dirty) return;
+  dirty = false;
+  postLog({ ...homeLog, n: { ...homeLog.n } }, { beacon: true });
+  homeLog.part++;
 }
 addEventListener('pagehide', sendHome);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sendHome(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') sendHome();
+  else if (shownAt === null) { shownAt = performance.now(); dirty = true; } // 돌아옴: 보이는 시간을 다시 셈
+});
 const vehicleName = (v) => (CAR_TEMPLATES[v] ? CAR_TEMPLATES[v].name : '차');
 
 function gone(title, msg) {
@@ -38,6 +43,7 @@ async function main() {
   if (!r.ok || !r.json) return gone('불러오지 못했어요', '잠시 뒤 다시 열어 주세요.');
   const meta = r.json;
   homeLog.days = Math.round((Date.now() - meta.t) / 864e5 * 10) / 10; // 전시에서 만든 지 며칠 뒤에 열었나
+  dirty = true;
   const painted = await paintFromServer(meta);
   const vn = vehicleName(meta.vehicle);
   const left = Math.max(1, Math.ceil((meta.t + meta.keepDays * 86400e3 - Date.now()) / 86400e3));

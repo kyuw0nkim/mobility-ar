@@ -669,7 +669,7 @@ function onXRFrame(t, frame) {
 }
 
 // 연구용 관람 기록 (켜졌을 때만): 처음 위치가 맞은 때, 지붕이 열린 횟수·시간, 바리케이드로 멈춘 횟수,
-// 0.5초마다 동선 [태블릿 x,y,z, 화면 가운데가 비춘 도로 x,y, 차 x,y, 지붕 열림 %] (도로 좌표 cm, 위치를 맞춘 뒤만)
+// 0.5초마다 동선 [태블릿 x,y,z(도로 면 위), 화면 가운데가 비춘 도로 x,y, 차 x,y, 지붕 열림 %] (도로 좌표 cm, 위치를 맞춘 뒤만)
 let lastStop = false, peekOpen = false;
 function trackVisit(pose, q, dt) {
   if (fuser.ready) visit.once('aligned');
@@ -685,7 +685,7 @@ function trackVisit(pose, q, dt) {
   const p = pose.views[0].transform.position;
   const me = worldToRoad(fuser.result, [p.x, p.y, p.z]);
   const g = lastCenterRay ? rayToRoad(fuser.result, lastCenterRay.o, lastCenterRay.d, roadH()) : null;
-  visit.pose([me[0], me[1], me[2], g ? g[0] : null, g ? g[1] : null, q.x, q.y, peek * 100]);
+  visit.pose([me[0], me[1], me[2] - roadH(), g ? g[0] : null, g ? g[1] : null, q.x, q.y, peek * 100]); // 높이는 차가 달리는 도로 면 기준
 }
 
 // 1) 이번 프레임의 카메라 영상을 작은 텍스처에 그리고 GPU 읽기를 걸어 둔다 (기다리지 않음)

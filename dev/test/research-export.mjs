@@ -31,7 +31,8 @@ try {
   await post('log', { k: 'visit', sid: 'visitbbbb2', dev: 'tabY', at: Date.UTC(2026, 11, 20, 3, 5), how: 'scan', own: false, vehicle: 'taxi', pages: [], dur: 30,
     ev: [['scanOpen', 0.2], ['default', 3], ['preview', 4, 0], ['go', 5], ['ar', 6, 'landscape'], ['arEnd', 29], ['end', 30, 'defaultCar']], n: {}, sec: {}, pose: [] });
   await post('log', { k: 'home', car: added.id, at: Date.now(), days: 0.2, dur: 40, n: { inside: 1, save: 1, rotate: 3 } });
-  await post('log', { k: 'home', car: added.id, at: Date.now(), days: 3.5, dur: 20, n: { rotate: 1 } });
+  await post('log', { k: 'home', hid: 'home2aaaaa', part: 0, car: added.id, at: Date.now(), days: 3.5, dur: 20, n: { rotate: 1 } });
+  await post('log', { k: 'home', hid: 'home2aaaaa', part: 1, car: added.id, at: Date.now(), days: 3.5, dur: 35, n: { rotate: 2 } }); // 다른 앱에 다녀온 뒤 (같은 페이지)
   await post('log', { k: 'show', ev: 'pick', car: added.id });
 
   const out = join(tmpdir(), `research-test-${process.pid}`);

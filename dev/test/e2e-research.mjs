@@ -86,12 +86,16 @@ try {
   const home = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await home.goto(`${BASE}/car.html?id=${a.id}`);
   await home.waitForFunction(() => window.__raimCar && window.__raimCar.ok, null, { timeout: 15000 });
+  // 다른 앱에 다녀옴 → 돌아와서 [안쪽 보기] → 떠남: 같은 hid로 두 번 (뒤엣것에 안쪽 보기가 들어 있어야 함)
+  const hide = (h) => home.evaluate((h) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (h ? 'hidden' : 'visible') }); document.dispatchEvent(new Event('visibilitychange')); }, h);
+  await hide(true); await wait(200); await hide(false);
   await home.click('#inside');
   await wait(300);
   await home.goto('about:blank'); // 페이지를 떠남 → pagehide에서 기록을 보냄
   await wait(800);
   const hl = await rlist('home');
-  ok(hl.length === 1 && hl[0].car === a.id && hl[0].n.inside === 1 && hl[0].days >= 0 && !('ip' in hl[0]), `집에서 보기 기록 (안쪽 보기 ${hl[0] && hl[0].n.inside}, ${hl[0] && hl[0].dur}초)`);
+  const lastH = hl[hl.length - 1];
+  ok(hl.length === 2 && hl[0].hid === lastH.hid && lastH.part === 1 && lastH.car === a.id && lastH.n.inside === 1 && !hl[0].n.inside && lastH.days >= 0 && !('ip' in lastH), `집에서 보기 기록: 다른 앱에 다녀와도 이어서 (part ${hl.map((h) => h.part).join(',')}, 안쪽 보기 ${lastH && lastH.n.inside}, ${lastH && lastH.dur}초)`);
 } finally {
   await browser.close();
   srv.kill();

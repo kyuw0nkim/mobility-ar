@@ -93,8 +93,12 @@ async function main() {
   if (process.argv.includes('--delete') || process.argv.includes('--delete-all')) return del();
   mkdirSync(join(OUT, 'raw'), { recursive: true });
   console.log(`${BASE} 에서 받는 중 → ${OUT}`);
-  const [visits, home, show, cars] = [await getAll('visit'), await getAll('home'), await getAll('show'), await getAll('cars')];
-  for (const [n, list] of Object.entries({ visit: visits, home, show, cars })) writeFileSync(join(OUT, 'raw', `${n}.jsonl`), list.map((x) => JSON.stringify(x)).join('\n') + '\n');
+  const [visits, homeParts, show, cars] = [await getAll('visit'), await getAll('home'), await getAll('show'), await getAll('cars')];
+  // 집에서 보기: 다른 앱에 다녀오면 같은 hid로 여러 번 옴 → hid마다 마지막 part만 (hid 없는 줄은 그대로)
+  const lastPart = new Map();
+  for (const h of homeParts) { const k = h.hid || Symbol(); const p = lastPart.get(k); if (!p || (h.part || 0) >= (p.part || 0)) lastPart.set(k, h); }
+  const home = [...lastPart.values()];
+  for (const [n, list] of Object.entries({ visit: visits, home: homeParts, show, cars })) writeFileSync(join(OUT, 'raw', `${n}.jsonl`), list.map((x) => JSON.stringify(x)).join('\n') + '\n');
   // 전시 설정(마커 지도·경로·건물): 그림 바탕과 각도 기준
   let diorama = null;
   try { const r = await fetch(`${BASE}/diorama.json`); if (r.ok) diorama = await r.json(); } catch (e) { /* 없으면 동선 평균 */ }
@@ -120,7 +124,7 @@ async function main() {
   writeFileSync(join(OUT, 'pose.csv'), csv(poseOut, ['sid', 't', 'x', 'y', 'z', 'gx', 'gy', 'car_x', 'car_y', 'peek', 'seg']));
   writeFileSync(join(OUT, 'stays.csv'), csv(stayRows.map((s) => ({ ...s, dur: Math.round(s.dur * 10) / 10, x: Math.round(s.x), y: Math.round(s.y) })), ['sid', 't0', 'dur', 'x', 'y']));
   writeFileSync(join(OUT, 'events.csv'), csv(evOut, ['sid', 'name', 't', 'data']));
-  writeFileSync(join(OUT, 'home.csv'), csv(home.map((h) => ({ ...h, time_kst: kst(h.ts), save: (h.n || {}).save || 0, inside: (h.n || {}).inside || 0, rotate: (h.n || {}).rotate || 0 })), ['car', 'time_kst', 'days', 'dur', 'gone', 'rotate', 'inside', 'save']));
+  writeFileSync(join(OUT, 'home.csv'), csv(home.map((h) => ({ ...h, time_kst: kst(h.ts), save: (h.n || {}).save || 0, inside: (h.n || {}).inside || 0, rotate: (h.n || {}).rotate || 0 })), ['hid', 'car', 'time_kst', 'days', 'dur', 'part', 'gone', 'rotate', 'inside', 'save']));
   writeFileSync(join(OUT, 'show.csv'), csv(show.map((s) => ({ ...s, time_kst: kst(s.ts) })), ['time_kst', 'ev', 'car']));
   writeFileSync(join(OUT, 'cars.csv'), csv(cars.map((c) => ({ ...c, made_kst: kst(c.t) })), ['id', 'sid', 'vehicle', 'made_kst', 'ext', 'int', 'name', 'consent']));
   if (!NO_IMAGES && cars.length) {
