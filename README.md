@@ -11,7 +11,7 @@ WebXR·ARCore 없이 일반 카메라(getUserMedia)로 동작하므로 갤럭시
 | `marker.html` | 마커 버전 (일반 카메라, 아이패드·노트북용). AR 버전 관리자 화면의 [마커 버전 열기]로 열어요 |
 | `show.html` | **모니터용 '우리가 만든 차 퍼레이드'**: 태블릿에서 [내 차 자랑하기]로 보낸 차들이 도시 길을 달려요. 아래 '내 차 자랑하기' 참고 |
 | `car.html` | 집에서 보기: QR로 여는 '나만의 차' 페이지 (`car.html?id=…`, 7일 동안) |
-| `api/show.js` | 내 차 자랑하기 서버 (Vercel 함수 + Upstash Redis 저장소). 저장소를 연결해야 동작해요 |
+| `api/show.js` | 내 차 자랑하기 서버 (Vercel 함수 + Upstash Redis 저장소). 저장소를 연결해야 동작해요. 연구용 기록도 여기 (아래 '연구용 기록', 꺼져 있음) |
 | `vercel.json` | 예전 주소 `/ar.html`로 들어오면 첫 화면(`/`)으로 보내요 (주소 뒤 `?lite=0` 등은 그대로) |
 | `RAIM-AR-차도안.pdf` | **나만의 차 도안** (A4 세로 6쪽): PBV·택시·트럭 × ①겉모습·②뒷모습과 실내. 아래 '나만의 차' 참고 |
 | `xr-check.html` | ARCore(WebXR) 버전에 필요한 기능을 기기가 지원하는지 확인 + **부하 시험**(앱이 하는 일을 8초마다 하나씩 더해 어느 단계에서 멈추는지 기록) |
@@ -110,6 +110,7 @@ WebXR·ARCore 없이 일반 카메라(getUserMedia)로 동작하므로 갤럭시
 
 **저장하는 것:** 스캔한 도안 사진 두 장(줄여서 JPEG), 그 사진에서 오려 낸 손글씨 차 이름 그림(투명 PNG), 차 종류, 올린 시각뿐이에요. 아이 이름·얼굴은 없어요(도안의 '차 이름' 칸 손글씨는 사진 안에 있음).
 7일이 지나면 저장소에서 저절로 지워져요. 페이지는 검색엔진에 나오지 않게 해 두었어요(`noindex`).
+(아래 '연구용 기록'을 켜고 보호자가 동의한 차만 연구용 보관함에 따로 남아요. 지금은 꺼져 있어요.)
 
 ### 처음 한 번: 저장소 연결 (Vercel)
 
@@ -123,6 +124,33 @@ WebXR·ARCore 없이 일반 카메라(getUserMedia)로 동작하므로 갤럭시
 
 무료 한도(Upstash 무료 요금제 기준, 바뀔 수 있음: 월 50만 명령·256MB): 차 한 대 약 0.1~0.25MB라 7일 동안 1,000대쯤 담을 수 있어요.
 모니터는 4초마다 '바뀐 게 있나'만 물어서(명령 1개) 하루 8시간 켜도 한 달 약 22만 명령이에요.
+**주의:** Upstash 무료 저장소는 약 30일 동안 요청이 하나도 없으면 지워져요(15일째 경고 메일, 지우기 전 백업). 전시를 한 달 넘게 쉬면 모니터를 가끔 켜 두거나, 사용량 요금제(Pay as you go, 예산 상한 설정)로 바꿔 두세요.
+
+### 연구용 기록 (꺼져 있음)
+
+퍼레이드·QR은 그대로 7일 뒤 사라지고, 연구용 기록은 따로 남겨요. Vercel 환경 변수 `RESEARCH_KEEP=1`이 없으면 아무것도 모으지 않아요(지금 상태).
+**켜기 전에:** IRB 승인, 전시장 연구 안내문, 동의 칸 문구를 승인받은 문구로 바꾸기(`dev/src/ar.html`의 `bragConsentWrap`), 과학관과 수집·보관 주체 정하기.
+
+- **켜기:** Vercel → Settings → Environment Variables에 `RESEARCH_KEEP` = `1`, `RESEARCH_TOKEN` = 16자 넘는 무작위 글(예: `openssl rand -hex 24`, 저장소·README에 적지 않기) → Redeploy.
+  끄려면 `RESEARCH_KEEP`을 지우고 Redeploy (이미 모은 것은 남아요). 오래 모을 거면 Upstash를 사용량 요금제로 바꿔 두세요(보관함이 무료 256MB를 넘지 않게, 30일 비활성 삭제도 없음).
+- **모으는 것** (이름·IP 없음. 관람 한 번마다 무작위 번호 `sid`):
+  - 태블릿 관람 한 줄(`visit`): [시작하기]부터 처음 화면까지의 사건과 시각(초), 횟수(지붕 열림·바리케이드 정지·위치 다시 맞추기·미리보기 안쪽 보기 등), 내 차/기본 차, 보낸 차 번호, 동의 여부,
+    **동선**(`pose`, 위치를 맞춘 뒤 0.5초마다): `[초, 태블릿 x, y, z, 화면 가운데가 비춘 도로 x, y, 차 x, y, 지붕 열림 %]` (디오라마 도로 좌표 cm, 마커 지도 기준). 관리자 모드에서 한 시험은 모으지 않아요.
+  - 집에서 보기 한 줄(`home`): 차 번호, 만든 지 며칠 뒤 열었나, 머문 시간, 돌려 보기·안쪽 보기·사진 저장 횟수. 휴대폰을 알아보는 번호는 없어요.
+  - 퍼레이드(`show`): 달리는 차를 누름(차 번호), 숨은 크레딧을 찾음.
+  - 보관함: 자랑하기 화면에서 **보호자 확인 칸에 체크한 차만** 도안 사진·이름 그림을 만료 없이 보관(관람 번호와 이어짐). 체크 칸은 늘 비어 있는 채로 시작해요.
+- **읽기·지우기**는 `RESEARCH_TOKEN`으로만 돼요(관리자 암호 4300으로는 안 열림). 모니터 관리자의 [지우기]·[모두 지우기]는 퍼레이드에서만 지우고 보관함은 그대로예요.
+- **내려받기:** `cd dev && RESEARCH_TOKEN=… node tools/research-export.mjs` → `research-data/<날짜시각>/`에
+  `visits.csv`(관람 한 번 = 한 줄: 단계별 시각 `t_*`, `scan_s`·`ar_s`·`to_align_s`, 횟수 `n_*`, 동선 지표, 집에서 다시 본 횟수 `home_*`),
+  `pose.csv`(동선 한 점 = 한 줄, `seg` = 끊긴 데서 나눈 구간), `stays.csv`(머문 자리), `events.csv`, `home.csv`, `show.csv`, `cars.csv`, `images/`(보관한 도안), `raw/`(받은 그대로).
+  아이 그림이 들어 있으니 IRB에 적은 곳에만 두세요(`research-data/`는 git에 안 올라가요).
+- **동선 지표** (`dev/tools/research-metrics.mjs`): 0.5초에 1m 넘게 튀거나 2초 넘게 비면 구간을 끊고 3점 중앙값으로 흔들림을 누른 뒤
+  `path_cm` 이동 거리(0.5초에 3cm 넘는 걸음만) · `stay_n`·`stay_s` 머문 자리(반경 15cm 안에 3초 넘게) · `angle_deg` 디오라마 가운데를 기준으로 둘러본 각도 ·
+  `z_mean_cm` 태블릿 높이(도로 면 위) · `car_dist_mean_cm`·`near_frac` 차와의 거리, 30cm 안 비율 · `gaze_car_frac` 화면 가운데가 차 15cm 안을 비춘 비율 ·
+  `follow_r` 따라가기 지수(2초마다 태블릿 각도 변화와 차 각도 변화의 상관, 차를 따라 돌면 1에 가까움). 가운데는 `diorama.json` 경로의 가운데(`--center x,y`로 바꿈).
+- **그림:** `pip install matplotlib numpy pandas` 후 `python3 tools/research-plots.py research-data/<폴더>` → `figures/`에 태블릿 위치·보는 곳 히트맵(관람마다 합 1), 머문 자리, 동선 예시, 관람 흐름(퍼널), 내 차 vs 기본 차.
+- **보관한 차 지우기** (보호자 요청·보관 기간 끝): `RESEARCH_TOKEN=… node tools/research-export.mjs --delete <차id>` 또는 `--delete-all`.
+- 기록은 누구나 보낼 수 있는 주소라(1분에 120줄 제한) 이상한 줄은 분석할 때 걸러요. 기록되는 것은 아이가 아니라 태블릿의 자리라서 누가 들었는지는 현장 관찰로 확인해요.
 
 ## 1. 태블릿에서 여는 방법 (HTTPS 필요)
 
@@ -433,6 +461,8 @@ node test/xr-layout.mjs        # 실제 전시 마커 배치(diorama.json)로 �
 node test/xr-walk.mjs          # 서서 걸으며 볼 때 차가 제자리에 붙어 보이는지 (3D·위아래 오차, 앵커 있을 때·없을 때)
 node test/show-api.mjs         # 내 차 자랑하기 서버: 올리기·목록·바뀐 것만·사진·지우기·암호·잘못된 입력·저장소 없음
 node build.mjs && cp -r test/xr-mock dist/ && node test/e2e-show.mjs   # 태블릿 자랑하기 → 모니터 도착·최대 12대·겹침 없음 → 집에서 보기 → 관리자 지우기 → 저장소 없을 때 (test/show-*.png)
+node build.mjs && cp -r test/xr-mock dist/ && node test/e2e-research.mjs   # 연구용 기록 켬: 관람 기록·동선·동의한 차만 보관함·집에서 보기 기록 (먼저 tools/make-sheet.mjs, test/xr-mock/make-frames.mjs)
+node test/research-export.mjs   # 가짜 기록 → 내려받기 → 지표·그림·지우기 (npm test에 들어 있음)
 node tools/serve.mjs 8766       # dist/ + 자랑하기 서버(메모리 저장소)로 직접 띄워 보기: localhost:8766/show.html (--no-store: 저장소 연결 전처럼)
 node test/map-check.mjs        # 지도 점검: 마커 하나를 지도에서 틀리게 두고(크기 4% 틀림·방향 천천히 변함) 이웃 2개씩 본 장면으로 찾아내는지
 cp -r test/xr-mock dist/ && node test/e2e-ar-mapcheck.mjs   # 가짜 ARCore로 지도 점검 화면: 2cm 틀린 마커는 노랑, ARCore로만 정한 마커는 주황 (test/e2e-ar-mapcheck.png)

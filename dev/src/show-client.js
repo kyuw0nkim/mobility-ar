@@ -4,6 +4,7 @@
 // (줄인 JPEG에서 다시 오리면 흐릿하고 가장자리가 지저분해서. 예전에 올린 차는 이름 그림이 없어 사진에서 다시 오려 냄).
 import qrcode from 'qrcode-generator';
 import { paintCar, newCanvas } from './car-paint.js';
+import { setResearch } from './research.js';
 
 export const API = 'api/show';
 const SEND_SCALE = 0.75; // 도안 사진을 3px/mm로 줄여 보냄 (한 장 약 60~120KB)
@@ -21,7 +22,12 @@ async function getJson(url, { timeout = 6000 } = {}) {
 
 // 서버가 준비됐는지 (저장소 연결 전이면 503, 정적 서버면 404·JSON 아님)
 export async function showAvailable() {
-  try { const r = await getJson(`${API}?a=list`, { timeout: 4000 }); return r.ok && !!r.json && Array.isArray(r.json.cars); } catch (e) { return false; }
+  try {
+    const r = await getJson(`${API}?a=list`, { timeout: 4000 });
+    const ok = r.ok && !!r.json && Array.isArray(r.json.cars);
+    if (ok) setResearch(r.json.research === true); // 연구용 기록을 켰는지 (서버 RESEARCH_KEEP)
+    return ok;
+  } catch (e) { return false; }
 }
 
 export function deviceId() {
@@ -43,9 +49,13 @@ function pageJpeg(cv) {
 }
 
 // snap: {vehicle, ext: 캔버스|null, int: 캔버스|null} → {id}
-export async function sendCar(snap) {
+// research: {consent: 보호자가 연구 보관에 동의했나, sid: 관람 기록 번호} (연구용 기록이 켜졌을 때만)
+export async function sendCar(snap, research = null) {
   const nm = snap.painted && snap.painted.nameCanvas;
-  const body = JSON.stringify({ vehicle: snap.vehicle, ext: pageJpeg(snap.ext), int: pageJpeg(snap.int), name: nm ? nm.toDataURL('image/png') : null, dev: deviceId() });
+  const body = JSON.stringify({
+    vehicle: snap.vehicle, ext: pageJpeg(snap.ext), int: pageJpeg(snap.int), name: nm ? nm.toDataURL('image/png') : null, dev: deviceId(),
+    ...(research ? { consent: research.consent === true, ...(research.sid ? { sid: research.sid } : {}) } : {}),
+  });
   const ac = new AbortController();
   const t = setTimeout(() => ac.abort(), 20000);
   try {
@@ -59,10 +69,12 @@ export async function sendCar(snap) {
 export async function listCars(since = null) {
   const r = await getJson(`${API}?a=list${since !== null ? `&since=${since}` : ''}`);
   if (!r.ok || !r.json) throw new Error(r.json && r.json.error || `HTTP ${r.status}`);
+  if ('research' in r.json) setResearch(r.json.research === true);
   return r.json;
 }
 export async function carInfo(id) {
   const r = await getJson(`${API}?a=car&id=${encodeURIComponent(id)}`);
+  if (r.json && 'research' in r.json) setResearch(r.json.research === true);
   return r;
 }
 export async function adminCall(a, body) {

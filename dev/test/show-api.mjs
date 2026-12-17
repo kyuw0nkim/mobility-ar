@@ -48,6 +48,61 @@ check((await call('GET', `/api/show?a=car&id=${r1.json.id}`)).code === 404 && !(
 check((await call('GET', '/api/show?a=car&id=../../x')).code === 400, '이상한 id → 400');
 const c = await call('POST', '/api/show?a=clear', { pin: '4300' });
 check(c.code === 200 && (await call('GET', '/api/show?a=list')).json.cars.length === 0, `모두 지우기 (${c.json.n}대)`);
+
+// 연구용 기록: 꺼져 있으면 아무것도 안 남김, 켜면 동의한 차만 보관함에, 기록은 열쇠로만 읽음
+{
+  const TOKEN = 'research-token-0123456789';
+  let on = false;
+  const r2 = memoryRedis();
+  const api2 = makeHandler(() => r2, { pin: () => '4300', research: () => on, token: () => TOKEN });
+  let n2 = 0;
+  const call2 = async (method, url, body, { ip, auth } = {}) => {
+    const req = Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []);
+    Object.assign(req, { method, url, headers: { 'x-forwarded-for': ip || `10.1.0.${++n2}`, ...(auth ? { authorization: auth } : {}) }, socket: {} });
+    const res = { statusCode: 200, h: {}, setHeader(k, v) { this.h[k.toLowerCase()] = v; }, end(b) { this.body = b; } };
+    await api2(req, res);
+    const ct = res.h['content-type'] || '';
+    return { code: res.statusCode, h: res.h, json: ct.startsWith('application/json') ? JSON.parse(res.body) : null, raw: res.body };
+  };
+  const A = { auth: `Bearer ${TOKEN}` };
+  const dump = async () => [...(await r2([['LRANGE', 'rarch:list', 0, -1], ['LRANGE', 'rlog:visit', 0, -1]]))];
+  check((await call2('GET', '/api/show?a=list')).json.research === false, '꺼짐: 목록에 research false');
+  const off = await call2('POST', '/api/show?a=add', { vehicle: 'taxi', ext: JPG, consent: true, sid: 'abc123def0' });
+  const offLog = await call2('POST', '/api/show?a=log', { k: 'visit', sid: 'abc123def0', ev: [['go', 1]] });
+  const [arch0, log0] = await dump();
+  check(off.code === 200 && !off.json.archived && offLog.json.off === true && arch0.length === 0 && log0.length === 0, '꺼짐: 동의해도 보관함·기록 모두 비어 있음');
+  on = true;
+  check((await call2('GET', '/api/show?a=list')).json.research === true, '켜짐: 목록에 research true');
+  const yes = await call2('POST', '/api/show?a=add', { vehicle: 'pbv', ext: JPG, int: JPG, consent: true, sid: 'abc123def0', dev: 'r1' });
+  const no = await call2('POST', '/api/show?a=add', { vehicle: 'truck', ext: JPG, dev: 'r2' });
+  check(yes.json.archived === true && !no.json.archived, '켜짐: 동의한 차만 보관함에');
+  check((await call2('GET', `/api/show?a=car&id=${yes.json.id}`)).json.research === true, '집에서 보기 차 정보에도 research');
+  check((await call2('POST', '/api/show?a=log', { k: 'visit', sid: 'abc123def0', dur: 95, ev: [['scan', 0], ['go', 40]], pose: [[41, 12, -60, 45]] })).json.ok === true, '관람 기록 받기');
+  check((await call2('POST', '/api/show?a=log', { k: 'home', car: yes.json.id, inside: 2 })).json.ok === true, '집에서 보기 기록 받기');
+  check((await call2('POST', '/api/show?a=log', { k: 'hack' })).code === 400, '모르는 기록 종류 → 400');
+  check((await call2('POST', '/api/show?a=log', { k: 'visit', junk: 'x'.repeat(210 * 1024) })).code === 413, '너무 큰 기록 → 413');
+  let last = 0;
+  for (let i = 0; i < 125; i++) last = (await call2('POST', '/api/show?a=log', { k: 'show', ev: 'tap' }, { ip: '5.5.5.5' })).code;
+  check(last === 429, '같은 곳에서 1분에 너무 많이 → 429');
+  check((await call2('GET', '/api/show?a=rlist&what=visit')).code === 403, '열쇠 없이 읽기 → 403');
+  check((await call2('GET', '/api/show?a=rlist&what=visit', null, { auth: 'Bearer 4300' })).code === 403, '관리자 암호로는 못 읽음');
+  const lv = await call2('GET', '/api/show?a=rlist&what=visit', null, A);
+  check(lv.code === 200 && lv.json.total === 1 && lv.json.items[0].dur === 95 && lv.json.items[0].ts > 0 && !JSON.stringify(lv.json).includes('10.1.0'), '열쇠로 관람 기록 읽기 (ip 없음)');
+  const lc = await call2('GET', '/api/show?a=rlist&what=cars', null, A);
+  check(lc.json.total === 1 && lc.json.items[0].id === yes.json.id && lc.json.items[0].sid === 'abc123def0', '보관한 차 목록 (관람 기록 번호와 이어짐)');
+  const ri = await call2('GET', `/api/show?a=rimg&id=${yes.json.id}&k=int`, null, A);
+  check(ri.code === 200 && ri.h['content-type'] === 'image/jpeg' && ri.h['cache-control'] === 'no-store', '보관한 도안 사진 받기');
+  // 퍼레이드에서 지우거나 7일이 지나도 보관함은 남음
+  await call2('POST', '/api/show?a=clear', { pin: '4300' });
+  check((await call2('GET', `/api/show?a=car&id=${yes.json.id}`)).code === 404 && (await call2('GET', `/api/show?a=rimg&id=${yes.json.id}&k=ext`, null, A)).code === 200, '퍼레이드 모두 지우기 뒤에도 보관함은 그대로');
+  check((await call2('POST', '/api/show?a=rdel', { all: true })).code === 403, '열쇠 없이 보관함 지우기 → 403');
+  const rd = await call2('POST', '/api/show?a=rdel', { ids: [yes.json.id] }, A);
+  check(rd.json.n === 1 && (await call2('GET', '/api/show?a=rlist&what=cars', null, A)).json.total === 0 && (await call2('GET', `/api/show?a=rimg&id=${yes.json.id}&k=ext`, null, A)).code === 404, '보관한 차 지우기 (보호자 요청)');
+  const shortTok = makeHandler(() => r2, { research: () => true, token: () => 'short' });
+  const res2 = { h: {}, setHeader() {}, end(b) { this.b = b; } };
+  await shortTok(Object.assign(Readable.from([]), { method: 'GET', url: '/api/show?a=rlist&what=visit', headers: { authorization: 'Bearer short' } }), res2);
+  check(res2.statusCode === 403, '열쇠가 16자보다 짧으면 아예 안 열림');
+}
 const none = makeHandler(() => null);
 const res = { setHeader() {}, end(b) { this.b = b; } };
 await none(Object.assign(Readable.from([]), { method: 'GET', url: '/api/show?a=list', headers: {} }), res);

@@ -11,6 +11,15 @@
 //  POST ?a=clear {pin}       관리자: 모두 지우기
 //
 // 보관: 차마다 KEEP_DAYS일 뒤 저절로 사라짐. 저장하는 것은 도안 사진 두 장, 그 사진에서 오려 낸 손글씨 이름 그림, 차 종류뿐.
+//
+// 연구용 기록 (환경 변수 RESEARCH_KEEP=1 일 때만. 꺼져 있으면 아래는 아무것도 저장하지 않음):
+//  · 목록·차 정보에 research: true → 태블릿은 동의 칸과 관람 기록, 집에서 보기·모니터는 기록을 보냄
+//  · POST ?a=add 에 consent: true 면 같은 차를 만료 없는 보관함(rarch:*)에도 씀. 퍼레이드·QR은 그대로 7일 (보관함은 읽지 않음)
+//  POST ?a=log {k: visit|home|show, ...}   관람 기록 한 줄 (이름·IP는 저장하지 않음) → rlog:<k> 목록 끝에
+//  연구용 읽기·지우기 (머리글 Authorization: Bearer <RESEARCH_TOKEN>, 16자 이상. 관리자 암호 4300으로는 안 열림):
+//  GET  ?a=rlist&what=visit|home|show|cars&start=0&n=500   기록 또는 보관한 차 목록 (오래된 것부터)
+//  GET  ?a=rimg&id=&k=ext|int|name                         보관한 도안 사진
+//  POST ?a=rdel {ids: [...]} 또는 {all: true}              보관한 차 지우기 (보호자 요청·보관 기간 끝)
 'use strict';
 
 const KEEP_DAYS = 7;
@@ -20,6 +29,10 @@ const MAX_IMG = 700 * 1024; // base64 글자 수 (사진 한 장 약 500KB까지
 const MAX_NAME = 400 * 1024; // 이름 그림 (보통 20~80KB)
 const VEHICLES = ['pbv', 'taxi', 'truck'];
 const ID_RE = /^[a-z0-9]{10}$/;
+const LOG_KINDS = ['visit', 'home', 'show'];
+const MAX_LOG = 200 * 1024; // 기록 한 줄 (태블릿 동선 20분이 약 100KB)
+const LOG_PER_MIN = 120; // 같은 곳에서 1분에 보낼 수 있는 기록 수 (장난 막기)
+const SID_RE = /^[a-z0-9]{6,16}$/;
 
 function makeId() {
   const a = 'abcdefghijkmnpqrstuvwxyz23456789';
@@ -73,7 +86,10 @@ function memoryRedis() {
         return 'OK';
       }
       case 'DEL': { let n = 0; for (const k of a) if (kv.delete(k)) n++; return n; }
-      case 'INCR': { const v = (+live(a[0]) || 0) + 1; kv.set(a[0], { v: String(v), exp: 0 }); return v; }
+      case 'INCR': { const v = (+live(a[0]) || 0) + 1; const e = kv.get(a[0]); kv.set(a[0], { v: String(v), exp: e ? e.exp : 0 }); return v; }
+      case 'EXPIRE': { const e = kv.get(a[0]); if (!e || live(a[0]) === undefined) return 0; e.exp = Date.now() + +a[1] * 1000; return 1; }
+      case 'RPUSH': { const l = live(a[0]) || []; l.push(...a.slice(1)); kv.set(a[0], { v: l, exp: 0 }); return l.length; }
+      case 'LLEN': { const l = live(a[0]) || []; return l.length; }
       case 'LPUSH': { const l = live(a[0]) || []; l.unshift(...a.slice(1).reverse()); kv.set(a[0], { v: l, exp: 0 }); return l.length; }
       case 'LRANGE': { const l = live(a[0]) || []; const e = +a[2] < 0 ? l.length + +a[2] : +a[2]; return l.slice(+a[1], e + 1); }
       case 'LTRIM': { const l = live(a[0]) || []; const e = +a[2] < 0 ? l.length + +a[2] : +a[2]; kv.set(a[0], { v: l.slice(+a[1], e + 1), exp: 0 }); return 'OK'; }
@@ -84,7 +100,19 @@ function memoryRedis() {
   return async (cmds) => cmds.map(run);
 }
 
-function makeHandler(getRedis = upstash, { pin = () => process.env.SHOW_ADMIN_PIN || '4300' } = {}) {
+function makeHandler(getRedis = upstash, {
+  pin = () => process.env.SHOW_ADMIN_PIN || '4300',
+  research = () => process.env.RESEARCH_KEEP === '1',
+  token = () => process.env.RESEARCH_TOKEN || '',
+} = {}) {
+  // 연구용 열쇠: 16자 이상이 설정돼 있고 머리글이 같을 때만
+  const tokenOk = (req) => {
+    const t = token();
+    if (!t || t.length < 16) return false;
+    const got = Buffer.from(String(req.headers.authorization || ''));
+    const want = Buffer.from(`Bearer ${t}`);
+    return got.length === want.length && require('crypto').timingSafeEqual(got, want);
+  };
   return async function handler(req, res) {
     const send = (code, obj, cache = 'no-store') => {
       res.statusCode = code;
@@ -96,6 +124,33 @@ function makeHandler(getRedis = upstash, { pin = () => process.env.SHOW_ADMIN_PI
     if (!redis) return send(503, { error: 'no-store', message: '자랑하기 저장소가 아직 연결되지 않았어요' });
     const q = new URL(req.url, 'http://x').searchParams;
     const a = q.get('a') || 'list';
+    // 연구용 읽기 (열쇠 필요, 캐시 안 함)
+    const researchGet = async (a, q) => {
+      if (!tokenOk(req)) return send(403, { error: 'token' });
+      if (a === 'rimg') {
+        const id = q.get('id') || '', k = q.get('k');
+        if (!ID_RE.test(id) || !['ext', 'int', 'name'].includes(k)) return send(400, { error: 'bad' });
+        const [v] = await redis([['GET', `rarch:${id}:${k}`]]);
+        if (!v) return send(404, { error: 'none' });
+        res.statusCode = 200;
+        res.setHeader('Content-Type', k === 'name' ? 'image/png' : 'image/jpeg');
+        res.setHeader('Cache-Control', 'no-store');
+        return res.end(Buffer.from(v, 'base64'));
+      }
+      const what = q.get('what');
+      const start = Math.max(0, Math.floor(+q.get('start') || 0));
+      const n = Math.min(1000, Math.max(1, Math.floor(+q.get('n') || 500)));
+      if (what === 'cars') {
+        const [ids, total] = await redis([['LRANGE', 'rarch:list', start, start + n - 1], ['LLEN', 'rarch:list']]);
+        const metas = ids.length ? (await redis([['MGET', ...ids.map((id) => `rarch:${id}`)]]))[0] : [];
+        const items = metas.map((m) => { try { return m && JSON.parse(m); } catch (e) { return null; } }).filter(Boolean);
+        return send(200, { what, start, total, items });
+      }
+      if (!LOG_KINDS.includes(what)) return send(400, { error: 'bad-what' });
+      const [lines, total] = await redis([['LRANGE', `rlog:${what}`, start, start + n - 1], ['LLEN', `rlog:${what}`]]);
+      const items = lines.map((l) => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(Boolean);
+      return send(200, { what, start, total, items });
+    };
     try {
       if (req.method === 'GET') {
         if (a === 'list') {
@@ -103,20 +158,21 @@ function makeHandler(getRedis = upstash, { pin = () => process.env.SHOW_ADMIN_PI
           const since = q.get('since');
           if (since !== null) {
             const [v] = await redis([['GET', 'cars:ver']]);
-            if (String(+v || 0) === since) return send(200, { ver: +v || 0, same: true, keepDays: KEEP_DAYS }, 'public, max-age=0, s-maxage=2');
+            if (String(+v || 0) === since) return send(200, { ver: +v || 0, same: true, keepDays: KEEP_DAYS, research: research() }, 'public, max-age=0, s-maxage=2');
           }
           const [ids, ver] = await redis([['LRANGE', 'cars:recent', 0, LIST_N - 1], ['GET', 'cars:ver']]);
           const metas = ids.length ? (await redis([['MGET', ...ids.map((id) => `car:${id}`)]]))[0] : [];
           const cars = metas.map((m) => { try { return m && JSON.parse(m); } catch (e) { return null; } }).filter(Boolean);
           // 여러 모니터가 같이 물어도 저장소에는 2초에 한 번만 (Vercel CDN)
-          return send(200, { ver: +ver || 0, cars, keepDays: KEEP_DAYS }, 'public, max-age=0, s-maxage=2');
+          return send(200, { ver: +ver || 0, cars, keepDays: KEEP_DAYS, research: research() }, 'public, max-age=0, s-maxage=2');
         }
+        if (a === 'rlist' || a === 'rimg') return await researchGet(a, q);
         const id = q.get('id') || '';
         if (!ID_RE.test(id)) return send(400, { error: 'bad-id' });
         if (a === 'car') {
           const [m] = await redis([['GET', `car:${id}`]]);
-          if (!m) return send(404, { error: 'gone', keepDays: KEEP_DAYS });
-          return send(200, { ...JSON.parse(m), keepDays: KEEP_DAYS }, 'public, max-age=0, s-maxage=30');
+          if (!m) return send(404, { error: 'gone', keepDays: KEEP_DAYS, research: research() });
+          return send(200, { ...JSON.parse(m), keepDays: KEEP_DAYS, research: research() }, 'public, max-age=0, s-maxage=30');
         }
         if (a === 'img') {
           const k = q.get('k');
@@ -139,6 +195,7 @@ function makeHandler(getRedis = upstash, { pin = () => process.env.SHOW_ADMIN_PI
         if (ext === undefined || int === undefined || (!ext && !int)) return send(400, { error: 'bad-image' });
         const name = ext ? png64(body.name) : null; // 이름은 겉모습 도안이 있을 때만
         if (name === undefined) return send(400, { error: 'bad-name' });
+        const sid = typeof body.sid === 'string' && SID_RE.test(body.sid) ? body.sid : null; // 관람 기록 번호 (연구용, 없어도 됨)
         // 같은 곳에서 너무 자주 보내면 거절 (버튼 연타·장난)
         const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
         // 전시장 태블릿들은 인터넷 주소(ip)가 같으므로 기기 표시(dev)까지 묶어서
@@ -152,8 +209,42 @@ function makeHandler(getRedis = upstash, { pin = () => process.env.SHOW_ADMIN_PI
         if (int) cmds.push(['SET', `car:${id}:int`, int, 'EX', KEEP_S]);
         if (name) cmds.push(['SET', `car:${id}:name`, name, 'EX', KEEP_S]);
         cmds.push(['LPUSH', 'cars:recent', id], ['LTRIM', 'cars:recent', 0, LIST_N - 1], ['INCR', 'cars:ver']);
+        // 연구용 보관함: 연구 기록이 켜져 있고 보호자가 동의한 차만, 만료 없이 (퍼레이드·QR은 위의 7일짜리만 읽음)
+        const archived = research() && body.consent === true;
+        if (archived) {
+          cmds.push(['SET', `rarch:${id}`, JSON.stringify({ ...meta, ...(sid ? { sid } : {}), consent: true })]);
+          if (ext) cmds.push(['SET', `rarch:${id}:ext`, ext]);
+          if (int) cmds.push(['SET', `rarch:${id}:int`, int]);
+          if (name) cmds.push(['SET', `rarch:${id}:name`, name]);
+          cmds.push(['RPUSH', 'rarch:list', id]);
+        }
         await redis(cmds);
-        return send(200, { id, keepDays: KEEP_DAYS });
+        return send(200, { id, keepDays: KEEP_DAYS, ...(archived ? { archived: true } : {}) });
+      }
+      if (a === 'log') {
+        // 연구 기록이 꺼져 있으면 받기만 하고 버림 (태블릿이 예전 설정으로 보내도 오류 없이)
+        if (!research()) return send(200, { ok: false, off: true });
+        if (!LOG_KINDS.includes(body.k)) return send(400, { error: 'bad-k' });
+        const line = JSON.stringify({ ...body, ts: Date.now() });
+        if (line.length > MAX_LOG) return send(413, { error: 'too-big' });
+        const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+        const rk = `rl:log:${ip}`; // 1분 동안 몇 번 보냈나 (ip는 1분 뒤 사라지는 이 키에만, 기록에는 안 남김)
+        const [, n] = await redis([['SET', rk, '0', 'EX', 60, 'NX'], ['INCR', rk]]);
+        if (n > LOG_PER_MIN) return send(429, { error: 'too-fast' });
+        await redis([['RPUSH', `rlog:${body.k}`, line]]);
+        return send(200, { ok: true });
+      }
+      if (a === 'rdel') {
+        if (!tokenOk(req)) return send(403, { error: 'token' });
+        let ids;
+        if (body.all === true) [ids] = await redis([['LRANGE', 'rarch:list', 0, -1]]);
+        else if (Array.isArray(body.ids) && body.ids.length && body.ids.every((x) => ID_RE.test(x))) ids = body.ids;
+        else return send(400, { error: 'bad-ids' });
+        const keys = ids.flatMap((id) => [`rarch:${id}`, `rarch:${id}:ext`, `rarch:${id}:int`, `rarch:${id}:name`]);
+        const cmds = body.all === true ? [['DEL', 'rarch:list']] : ids.map((id) => ['LREM', 'rarch:list', 0, id]);
+        if (keys.length) cmds.push(['DEL', ...keys]);
+        await redis(cmds);
+        return send(200, { ok: true, n: ids.length });
       }
       if (a === 'del' || a === 'clear') {
         if (String(body.pin || '') !== pin()) return send(403, { error: 'pin' });
