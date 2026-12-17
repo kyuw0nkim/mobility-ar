@@ -83,17 +83,22 @@ function eraseHint(ctx, box) {
 
 // 옆면에 예전 '차 이름이 들어갈 자리' 칸이 인쇄돼 있나: 칸 위·아래 테두리 줄에 주황 점선 점이 많으면 (점선이라 절반쯤)
 export function printedSlot(ctx, slot) {
-  let n = 0, hit = 0;
-  for (const y of [slot[1], slot[3]]) {
-    const [x0, y0, x1, y1] = px([slot[0] + 3, y - 0.5, slot[2] - 3, y + 0.5]);
-    const d = ctx.getImageData(x0, y0, x1 - x0, y1 - y0).data;
-    for (let i = 0; i < d.length; i += 4) {
-      n++;
-      const r = d[i], g = d[i + 1], b = d[i + 2];
-      if (r > 150 && r >= g && g > b + 50 && chroma(r, g, b) > 70) hit++;
+  // 주황 점선(가는 선)은 칸 테두리 줄에만 있고 바로 바깥(2mm)에는 없음. 차를 노랑·주황으로 넓게 칠했으면 바깥도 같은 색이라 칸으로 보지 않음
+  const frac = (ys) => {
+    let n = 0, hit = 0;
+    for (const y of ys) {
+      const [x0, y0, x1, y1] = px([slot[0] + 3, y - 0.5, slot[2] - 3, y + 0.5]);
+      const d = ctx.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+      for (let i = 0; i < d.length; i += 4) {
+        n++;
+        const r = d[i], g = d[i + 1], b = d[i + 2];
+        if (r > 150 && r >= g && g > b + 50 && chroma(r, g, b) > 70) hit++;
+      }
     }
-  }
-  return hit > n * 0.12;
+    return n ? hit / n : 0;
+  };
+  const edge = frac([slot[1], slot[3]]), out = frac([slot[1] - 2, slot[3] + 2]);
+  return edge > 0.12 && out < edge * 0.5;
 }
 
 // '내 차 이름' 칸에서 글씨만 뽑기 → 투명 배경 캔버스 (없으면 null)
