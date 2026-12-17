@@ -1,19 +1,19 @@
 // 집에서 보기 [사진 저장]: 폴라로이드 한 장 (1080×1400 PNG)
 //   위: 사진 칸(연한 스튜디오 배경 + 3/4 각도 3D 차 + 바닥 그림자)
 //   아래 여백: 가운데 손글씨 차 이름(도안에서 오린 투명 PNG 그대로), 왼쪽 아래 날짜(손글씨 글꼴), 오른쪽 아래 과학관 로고(assets/museum-logo.png, 못 받으면 글자로)
-// 날짜 글꼴은 퍼레이드 손글씨 글꼴(parade/hand-font.woff2: 숫자·기호 들어 있음)을 그대로 써서 새 글꼴 파일이 늘지 않아요.
+// 날짜 글꼴은 LAB디지털에서 숫자와 '/'만 남긴 assets/date-font.woff2 (약 1.5KB, tools/make-date-font.py로 만듦).
 import { carSnapshot } from './car-snapshot.js';
 
 const W = 1080, H = 1400, M = 60;          // 종이 크기, 옆·위 여백
 const PH = W - M * 2;                      // 사진 칸 (정사각형)
-const HAND = 'RaimHand';
+const DATE_FONT = 'RaimDate';
 let handFont = null;
 
 function loadHandFont() {
   if (!handFont) {
     handFont = (async () => {
       try {
-        const f = new FontFace(HAND, 'url(parade/hand-font.woff2)');
+        const f = new FontFace(DATE_FONT, 'url(assets/date-font.woff2)');
         await f.load();
         document.fonts.add(f);
         return true;
@@ -36,7 +36,8 @@ function inkBox(cv) {
   return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
 
-const fmtDate = (d) => `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+// 월/일/년
+const fmtDate = (d) => `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`;
 
 // painted: paintFromServer 결과, opts: { date: Date, label: '택시' 등 이름이 없을 때 쓸 글 }
 export async function carPolaroid(painted, { date = new Date(), label = '나만의 차' } = {}) {
@@ -56,14 +57,14 @@ export async function carPolaroid(painted, { date = new Date(), label = '나만�
     c.fillRect(Math.random() * W, Math.random() * H, 1.5, 1.5);
   }
 
-  // 사진 칸: 위는 하늘빛, 아래는 바닥처럼 밝아지는 배경
+  // 사진 칸: 위는 따뜻한 회색, 아래는 바닥처럼 밝아지는 배경
   const g = c.createLinearGradient(0, M, 0, M + PH);
-  g.addColorStop(0, '#dde9f3'); g.addColorStop(0.62, '#eef3f7'); g.addColorStop(1, '#f7f7f4');
+  g.addColorStop(0, '#e4dfd8'); g.addColorStop(0.62, '#f0ece6'); g.addColorStop(1, '#f8f6f2');
   c.fillStyle = g; c.fillRect(M, M, PH, PH);
   // 바닥 그림자
   const sx = M + PH / 2, sy = M + PH * 0.70;
   const sh = c.createRadialGradient(sx, sy, 0, sx, sy, PH * 0.42);
-  sh.addColorStop(0, 'rgba(20,40,70,.28)'); sh.addColorStop(1, 'rgba(20,40,70,0)');
+  sh.addColorStop(0, 'rgba(60,45,30,.26)'); sh.addColorStop(1, 'rgba(60,45,30,0)');
   c.save(); c.translate(sx, sy); c.scale(1, 0.22); c.translate(-sx, -sy);
   c.fillStyle = sh; c.beginPath(); c.arc(sx, sy, PH * 0.42, 0, Math.PI * 2); c.fill(); c.restore();
   c.drawImage(car, M, M + PH * 0.02, PH, PH);
@@ -86,13 +87,13 @@ export async function carPolaroid(painted, { date = new Date(), label = '나만�
   }
 
   const baseY = bottom - 62;
-  // 날짜 (손글씨)
-  c.fillStyle = '#2b3440'; c.textAlign = 'left'; c.textBaseline = 'alphabetic';
-  c.font = hand ? `58px ${HAND}` : '600 46px "Pretendard Variable", sans-serif';
+  // 날짜 (LAB디지털, #FEB048)
+  c.fillStyle = '#FEB048'; c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+  c.font = hand ? `44px ${DATE_FONT}` : '600 38px "Pretendard Variable", sans-serif';
   c.fillText(fmtDate(date), M + 6, baseY);
   // 과학관 로고 (날짜 글자 아랫선에 맞춤)
   if (logo) {
-    const lw = 372, lh = lw * logo.height / logo.width;
+    const lw = 300, lh = lw * logo.height / logo.width;
     c.drawImage(logo, W - M - lw, baseY + 8 - lh, lw, lh);
   } else {
     c.textAlign = 'right';
