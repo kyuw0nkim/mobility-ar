@@ -149,13 +149,22 @@ export function makeDecor({ scene, backdrop, params, addWalker, removeWalker }) 
     for (const n of Object.keys(J)) if (J[n]) J[n].userData.p0 = J[n].position.clone();
     deer = { obj, J, phase: 0, entry: addWalker(obj, { initial }) };
   }
+  const leavingDeer = []; // 끈 뒤 화면 밖으로 걸어 나가는 중인 루돌프 (빠질 때까지 계속 걷게)
   function deerOff() {
     if (!deer) return;
     removeWalker(deer.entry); // 화면 밖으로 걸어 나가면 빠짐
+    leavingDeer.push(deer);
     deer = null;
   }
   function animateDeer(dt, t) {
-    if (!deer || !deer.J.body) return;
+    for (let i = leavingDeer.length - 1; i >= 0; i--) {
+      if (!leavingDeer[i].obj.parent) leavingDeer.splice(i, 1); // 장면에서 빠졌으면 끝
+      else animateOne(leavingDeer[i], dt, t);
+    }
+    if (deer) animateOne(deer, dt, t);
+  }
+  function animateOne(deer, dt, t) {
+    if (!deer.J.body) return;
     const v = deer.entry.v || 0; // 차 고리 위 속도 (단위/초)
     const walk = Math.min(1, v / 3);
     deer.phase += dt * (2.2 + v * 0.9);
