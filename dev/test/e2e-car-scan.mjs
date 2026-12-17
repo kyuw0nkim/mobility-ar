@@ -117,21 +117,23 @@ ok(r.ok && r.vehicle === 'taxi' && r.page === 'ext', `로보택시 ① 찾음 (�
 await page.waitForFunction(() => !document.getElementById('preview').hidden, null, { timeout: 15000 });
 
 console.log('[칠한 그림 → 차 그림]');
-const info = await page.evaluate(({ R0, L0, I }) => {
+const info = await page.evaluate(({ R0, L0, I, FV }) => {
   const p = window.__raimAR.carFlow().painted;
   const at = (cv, x, y) => { const d = cv.getContext('2d').getImageData(Math.round(x * 4) - 2, Math.round(y * 4) - 2, 5, 5).data; const s = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) for (let j = 0; j < 3; j++) s[j] += d[i + j]; return s.map((v) => Math.round(v / 25)); };
   const red = [R0, L0].map((s) => at(p.ext, (s.bbox[0] + s.bbox[2]) / 2 + 30, s.window[0][3] + 13));
   const glass = at(p.ext, (R0.window[0][0] + R0.pillar[0][0]) / 2 + 8, (R0.window[0][1] + R0.window[0][3]) / 2);
   const roof = at(p.ext, 2.5, 145);
   const blue = at(p.int, I[0] + 65, I[1] + 35);
-  // 이름 자리: 가운데 줄에 어두운 글씨 점이 있나
-  const sl = R0.nameSlot, d = p.ext.getContext('2d').getImageData(sl[0] * 4, sl[1] * 4, (sl[2] - sl[0]) * 4, (sl[3] - sl[1]) * 4).data;
-  let dark = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 250) dark++;
-  return { vehicle: p.vehicle, roofColor: p.roof, roofPicked: p.roofPicked, name: p.name, red, glass, roof, blue, nameDark: dark };
-}, { R0, L0, I: T.int.interior });
+  // 이름 자리: 앞면(앞모습 창문 아래 흰 면)에 어두운 글씨 점이 있나, 옆면 이름 자리에는 없나
+  const darkIn = (cv, sl) => { const d = cv.getContext('2d').getImageData(sl[0] * 4, sl[1] * 4, (sl[2] - sl[0]) * 4, (sl[3] - sl[1]) * 4).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 250) n++; return n; };
+  const F = FV.bbox, fs = [F[0] + 2, FV.window[0][3] + 1, F[2] - 2, FV.lower[0][1] - 1];
+  const dark = darkIn(p.int, fs), sideDark = darkIn(p.ext, R0.nameSlot);
+  return { vehicle: p.vehicle, roofColor: p.roof, roofPicked: p.roofPicked, name: p.name, red, glass, roof, blue, nameDark: dark, sideDark };
+}, { R0, L0, I: T.int.interior, FV: T.int.views[0] });
 ok(info.vehicle === 'taxi', `차 종류 ${info.vehicle}`);
 ok(info.roofPicked && info.roofColor === '#ff9fb2', `✓한 지붕 색 ${info.roofColor} (분홍)`);
-ok(info.name && info.nameDark > 200, `이름 글씨를 옆면 이름 자리에 넣음 (어두운 점 ${info.nameDark})`);
+ok(info.name && info.nameDark > 200, `이름 글씨를 앞면(범퍼 위)에 넣음 (어두운 점 ${info.nameDark})`);
+ok(info.sideDark < 400, `옆면 이름 자리에는 이름 없음 (어두운 점 ${info.sideDark})`);
 const near = (a, b, t) => Math.hypot(...a.map((v, i) => v - b[i])) < t;
 info.red.forEach((c, i) => ok(near(c, RED, 95), `${i ? '왼쪽' : '오른쪽'} 옆면 빨강 칠 → rgb(${c})`));
 ok(info.glass[2] > info.glass[0] + 15 && info.glass[2] > 190, `창문 → 연한 하늘색 유리 rgb(${info.glass})`);

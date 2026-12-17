@@ -224,7 +224,7 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     for (const p of ['ext', 'int']) {
       const c = $(p === 'ext' ? 'previewFlat' : 'previewFlat2');
       c.width = 420; c.height = 594;
-      c.getContext('2d').drawImage(painted[p], 0, 0, c.width, c.height);
+      c.getContext('2d').drawImage(p === 'int' ? painted.intSheet : painted[p], 0, 0, c.width, c.height);
     }
     $('previewFlatWrap').hidden = !scanned;
     startPreview3D();

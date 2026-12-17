@@ -139,10 +139,10 @@ export function extractName(src, t, hi = null) {
   return cv;
 }
 
-// 지붕 색 칸: ✓(또는 색칠)한 칸 = 안쪽이 가장 어두운 칸
-export function pickRoof(src, t) {
+// 지붕 색 칸: ✓(또는 색칠)한 칸 = 안쪽이 가장 어두운 칸. swatches: 지금 도안(큰 칸) 또는 예전 도안(t.int.old.swatches)
+export function pickRoof(src, t, swatches = t.int.swatches) {
   const ctx = src.getContext('2d');
-  const scores = t.int.swatches.map((s) => {
+  const scores = swatches.map((s) => {
     const [x0, y0, x1, y1] = px([s.box[0] + 0.9, s.box[1] + 0.9, s.box[2] - 0.9, s.box[3] - 0.9]);
     const d = ctx.getImageData(x0, y0, x1 - x0, y1 - y0).data;
     let sum = 0;
@@ -150,8 +150,47 @@ export function pickRoof(src, t) {
     return sum / (d.length / 4);
   });
   const order = scores.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]);
-  if (order[0][0] > 22 && order[0][0] > order[1][0] + 10) return { color: t.int.swatches[order[0][1]].color, index: order[0][1], scores };
+  if (order[0][0] > 22 && order[0][0] > order[1][0] + 10) return { color: swatches[order[0][1]].color, index: order[0][1], scores };
   return { color: null, index: -1, scores };
+}
+
+// ② 쪽이 예전 도안인가 (앞모습이 있고 지붕 색 칸이 작은 것): 예전 남색 원 자리가 진하면. 지금 도안에서는 그 자리가 빈 종이
+export function oldIntSheet(src, t) {
+  const c = t.int.old.swatches[0].circle, w = c[2] - c[0];
+  const [x0, y0, x1, y1] = px([c[0] + w * 0.2, c[1] + w * 0.2, c[2] - w * 0.2, c[3] - w * 0.2]);
+  const d = src.getContext('2d').getImageData(x0, y0, x1 - x0, y1 - y0).data;
+  let dark = 0;
+  for (let i = 0; i < d.length; i += 4) if (lum(d[i], d[i + 1], d[i + 2]) < 120) dark++;
+  return dark > (d.length / 4) * 0.5;
+}
+// 앞모습 그림(원본, 빈 것): 지금 도안에는 앞모습이 없어 3D 앞면은 이 그림 + 내 차 이름
+async function loadFront(vehicle) {
+  const img = new Image();
+  img.src = `assets/car-${vehicle}-front.png`;
+  await img.decode();
+  return img;
+}
+// ② 쪽 그림을 원본 배치(앞모습·뒷모습 자리 = t.int.views)로: 지금 도안은 뒷모습이 왼쪽으로 옮겨져 있어 제자리로 되돌림
+function toOriginalLayout(ic, t) {
+  const { dx, box } = t.int.moveBack;
+  const [x0, y0, x1, y1] = px(box), sx = Math.round(dx * K);
+  const im = ic.getImageData(x0 + sx, y0, x1 - x0, y1 - y0);
+  ic.putImageData(im, x0, y0);
+}
+// 앞면: 원본 앞모습 그림을 깔고, 창문 아래 흰 면(범퍼 위)을 차체 흰색으로 비운 뒤 내 차 이름을 가운데에
+function paintFront(ic, t, art, name) {
+  const v = t.int.views[0], F = v.bbox;
+  ic.drawImage(art, t.int.frontArt[0] * K, t.int.frontArt[1] * K, art.naturalWidth, art.naturalHeight);
+  const top = Math.max(F[1], ...v.roof.map((q) => q[3]), ...v.window.map((q) => q[3])) + 1.2;
+  const bot = Math.min(F[3], ...v.lower.map((q) => q[1])) - 1.2;
+  const x0 = F[0] + 2.2, x1 = F[2] - 2.2;
+  ic.fillStyle = '#fff';
+  ic.fillRect(x0 * K, top * K, (x1 - x0) * K, (bot - top) * K);
+  if (!name) return;
+  const sw = (x1 - x0 - 2) * K, sh = (bot - top - 1.5) * K;
+  const k = Math.min(sw / name.width, sh / name.height);
+  const w = name.width * k, h = name.height * k;
+  ic.drawImage(name, ((x0 + x1) / 2) * K - w / 2, ((top + bot) / 2) * K - h / 2, w, h);
 }
 
 // vehicle: 'pbv' | 'taxi' | 'truck'. pages: { ext: 펴진 캔버스|null, int: 캔버스|null } (없으면 빈 도안)
@@ -159,7 +198,8 @@ export async function paintCar(vehicle, pages = {}) {
   const t = CAR_TEMPLATES[vehicle];
   const extSrc = pages.ext || await loadBlank(vehicle, 'ext');
   const intSrc = pages.int || await loadBlank(vehicle, 'int');
-  const pick = pages.int ? pickRoof(intSrc, t) : { color: null, index: -1 };
+  const oldInt = oldIntSheet(intSrc, t); // 빈 도안 그림은 지금 도안이라 false
+  const pick = pages.int ? pickRoof(intSrc, t, oldInt ? t.int.old.swatches : t.int.swatches) : { color: null, index: -1 };
   const roof = pick.color || t.roof;
   // 이름: 받은 이름 그림(pages.name: 태블릿이 촘촘하게 오려 보낸 것) > 이름 칸을 촘촘하게 편 것 > 종이 전체에서
   const name = pages.name || (pages.ext ? extractName(extSrc, t, pages.ext.nameHi) : null);
@@ -179,8 +219,8 @@ export async function paintCar(vehicle, pages = {}) {
     paintGlass(ec, glass, s.window);
     ec.restore();
     em.save(); em.clip(sil); em.fillStyle = MAT_GLASS; em.fill(glass, 'evenodd'); em.restore();
-    // 이름 자리. 지금 도안에는 칸이 없어 아이가 그린 그림 위에 이름만 올림.
-    // 예전 도안(칸이 인쇄된 것: 연노랑 바탕·주황 점선·안내 글씨)이면 칸을 칸 바깥 차체 색으로 덮고 올림:
+    // 옆면 이름 자리: 이름은 이제 앞면에 넣음. 지금 도안에는 칸이 없어 그대로(아이 그림).
+    // 예전 도안(칸이 인쇄된 것: 연노랑 바탕·주황 점선·안내 글씨)이면 칸을 칸 바깥 차체 색으로 덮음:
     // 칸 왼쪽·오른쪽 바깥 띠의 색(중앙값: 가는 선·낙서는 적어서 무시됨. 진하게 칠한 차체도 그 색 그대로)을 읽어 그사이를 이어 칠함
     const [x0, y0, x1, y1] = px(s.nameSlot, 0.9);
     if (printedSlot(ec, s.nameSlot)) {
@@ -195,18 +235,14 @@ export async function paintCar(vehicle, pages = {}) {
       }
       ec.putImageData(fill, x0, y0);
     }
-    if (name) {
-      const sw = (s.nameSlot[2] - s.nameSlot[0] - 2) * K, sh = (s.nameSlot[3] - s.nameSlot[1] - 1) * K;
-      const k = Math.min(sw / name.width, sh / name.height);
-      const w = name.width * k, h = name.height * k;
-      ec.drawImage(name, (x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - h / 2, w, h);
-    }
   }
   ec.fillStyle = roof;
   ec.fillRect(ROOF_PATCH[0] * K, ROOF_PATCH[1] * K, (ROOF_PATCH[2] - ROOF_PATCH[0]) * K, (ROOF_PATCH[3] - ROOF_PATCH[1]) * K);
   // ② 앞·뒤: 지붕 띠·창문
   const int = copyCanvas(intSrc), ic = int.getContext('2d');
   const intMat = matCanvas(), im2 = intMat.getContext('2d');
+  if (!oldInt) toOriginalLayout(ic, t);
+  paintFront(ic, t, await loadFront(vehicle), name); // 예전 도안의 앞모습 그림도 덮음 (앞면은 이름 자리)
   for (const h of t.int.hints || []) eraseHint(ic, h);
   for (const v of t.int.views) {
     ic.save();
@@ -222,5 +258,6 @@ export async function paintCar(vehicle, pages = {}) {
     ic.restore();
     im2.save(); im2.clip(clip); im2.fillStyle = MAT_GLASS; im2.fill(glass); im2.restore();
   }
-  return { vehicle, ext, int, extMat, intMat, roof, roofPicked: !!pick.color, roofIndex: pick.index, name: !!name, nameCanvas: name };
+  // intSheet: ② 쪽을 찍은 그대로(지금 도안 배치) — 화면에 '찍은 도안'으로 보여 줄 때. int는 3D용(원본 배치로 되돌림)
+  return { vehicle, ext, int, intSheet: copyCanvas(intSrc), extMat, intMat, roof, roofPicked: !!pick.color, roofIndex: pick.index, name: !!name, nameCanvas: name };
 }

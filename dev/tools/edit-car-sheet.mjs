@@ -2,24 +2,37 @@
 //  - 쪽마다 제목 → '나의 자율주행 자동차 디자인 ① 겉모습' 등으로 통일
 //  - ① 겉모습의 '내 차 이름' 칸 좌우를 줄임 (NAME_BOX)
 //  - ① 옆면의 '차 이름이 들어갈 자리' 칸을 흰 종이로 덮어 지움 (NAME_SLOTS)
+//  - ② 앞모습(PBV '한쪽 끝')을 빼고 뒷모습을 그 자리로 옮김, 지붕 색 고르기를 크게 (INT_BAND·BACK_MOVE·ROOF_PICK)
 //  - ② 실내 칸의 격자무늬 배경과 '사람 1명 크기' 원·글씨를 뺌 (원본 그리기 명령에서 그 부분만 지움)
 // 나머지(표식·차 그림·글씨)는 원본 그대로. 글꼴은 원본과 같은 Noto Sans CJK KR (설치 필요: fonts-noto-cjk)
 // 사용: node tools/edit-car-sheet.mjs && node tools/extract-car-templates.mjs
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { PDFDocument, PDFName, decodePDFRawStream } from 'pdf-lib';
-import { TITLE, PAGE_SUBTITLES, NAME_BOX, NAME_SLOTS } from './car-sheet-edits.mjs';
+import { TITLE, PAGE_SUBTITLES, NAME_BOX, NAME_SLOTS, INT_BAND, BACK_MOVE, ROOF_PICK } from './car-sheet-edits.mjs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const SRC = process.argv[2] || 'sheet-src/차도안-원본.pdf';
 const OUT = process.argv[3] || '../RAIM-AR-차도안.pdf';
 
-const PAGES = PAGE_SUBTITLES.map((sub, i) => ({ sub, ext: sub.startsWith('①'), slots: sub.startsWith('①') ? NAME_SLOTS[i >> 1] : [] }));
+const VEH = ['pbv', 'taxi', 'truck'];
+const PAGES = PAGE_SUBTITLES.map((sub, i) => ({ sub, ext: sub.startsWith('①'), slots: sub.startsWith('①') ? NAME_SLOTS[i >> 1] : [], vehicle: VEH[i >> 1], n: i + 1 }));
+// 원본 쪽의 한 부분(mm 네모)을 600dpi 그림으로 (뒷모습 옮기기용)
+const tmpd = mkdtempSync(join(tmpdir(), 'sheet-'));
+function cropPng(n, [x0, y0, x1, y1]) {
+  const d = 600 / 25.4, f = join(tmpd, `c${n}`);
+  execFileSync('pdftoppm', ['-r', '600', '-f', String(n), '-l', String(n), '-x', String(Math.round(x0 * d)), '-y', String(Math.round(y0 * d)), '-W', String(Math.round((x1 - x0) * d)), '-H', String(Math.round((y1 - y0) * d)), '-png', '-singlefile', SRC, f]);
+  return 'data:image/png;base64,' + readFileSync(f + '.png').toString('base64');
+}
 // 원본 치수 (mm): 제목 기준선 18.14, 7mm 굵게 #333. 이름 칸 x 30~180, y 33.0~56.74, 모서리 4, 테두리 0.7 점선 3/2
 const FONT = '"Noto Sans CJK KR", "Noto Sans KR", sans-serif';
 
-function overlay({ sub, ext, slots }) {
+function overlay({ sub, ext, slots, vehicle, n }) {
   const nb = NAME_BOX;
   let s = `<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="297mm" viewBox="0 0 210 297">`;
   // 제목: 원본 제목을 흰색으로 덮고 새로 씀 (네 귀퉁이 표식은 x 8~20, 190~202라 건드리지 않음)
@@ -29,10 +42,26 @@ function overlay({ sub, ext, slots }) {
     s += `<rect x="28.6" y="31.6" width="152.8" height="26.6" fill="#fff"/>`;
     s += `<rect x="${nb.x0}" y="${nb.y0}" width="${nb.x1 - nb.x0}" height="${nb.y1 - nb.y0}" rx="4" fill="rgb(255,253,242)" stroke="rgb(224,168,0)" stroke-width="0.7" stroke-dasharray="3 2"/>`;
     s += `<text x="${nb.x0 + 4}" y="38.61" font-family='${FONT}' font-weight="700" font-size="3.6" fill="rgb(176,125,0)">내 차 이름</text>`;
-    s += `<text x="${nb.x1 - 4}" y="38.61" text-anchor="end" font-family='${FONT}' font-weight="400" font-size="3" fill="rgb(176,125,0)">여기 쓴 글씨가 차 옆면에 그대로 들어가요</text>`;
+    s += `<text x="${nb.x1 - 4}" y="38.61" text-anchor="end" font-family='${FONT}' font-weight="400" font-size="3" fill="rgb(176,125,0)">여기 쓴 글씨가 차 앞면에 들어가요</text>`;
     s += `<text x="105" y="51.1" text-anchor="middle" font-family='${FONT}' font-weight="700" font-size="5" fill="rgb(232,220,176)">크고 진하게 써요</text>`;
     // 옆면 이름 자리 칸: 점선 두께(0.5mm)까지 흰색으로 덮음 (그 자리는 흰 차체라 그대로 '그리는 곳'이 됨)
     for (const [x0, y0, x1, y1] of slots) s += `<rect x="${x0 - 0.6}" y="${y0 - 0.6}" width="${x1 - x0 + 1.2}" height="${y1 - y0 + 1.2}" fill="#fff"/>`;
+  } else {
+    // ② 앞·뒤: 띠를 흰색으로 덮고 → 뒷모습만 왼쪽으로 옮겨 그림 → 오른쪽에 큰 지붕 색 칸
+    const [bx0, by0, bx1, by1] = INT_BAND, mv = BACK_MOVE[vehicle], [cx0, cy0, cx1, cy1] = mv.box;
+    s += `<rect x="${bx0}" y="${by0}" width="${bx1 - bx0}" height="${by1 - by0}" fill="#fff"/>`;
+    s += `<image x="${cx0 + mv.dx}" y="${cy0}" width="${cx1 - cx0}" height="${cy1 - cy0}" href="${cropPng(n, mv.box)}" preserveAspectRatio="none"/>`;
+    const lx = (cx0 + cx1) / 2 + mv.dx;
+    s += `<rect x="${cx0 + mv.dx}" y="${cy0}" width="${cx1 - cx0}" height="7.5" fill="#fff"/>`;
+    s += `<text x="${lx}" y="33.6" text-anchor="middle" font-family='${FONT}' font-weight="700" font-size="4" fill="#333">${mv.label}</text>`;
+    s += `<text x="${lx}" y="39" text-anchor="middle" font-family='${FONT}' font-weight="400" font-size="2.8" fill="#888">${vehicle === 'pbv' ? '다른 쪽 끝' : '앞모습'}에는 내 차 이름이 들어가요</text>`;
+    s += `<text x="137" y="37" text-anchor="middle" font-family='${FONT}' font-weight="700" font-size="5.5" fill="#333">지붕 색 고르기</text>`;
+    s += `<text x="137" y="44" text-anchor="middle" font-family='${FONT}' font-weight="400" font-size="3.6" fill="#666">마음에 드는 색 하나에 ✓ 해요</text>`;
+    for (const p of ROOF_PICK) {
+      const [x0, y0, x1, y1] = p.circle, [qx0, qy0, qx1, qy1] = p.box;
+      s += `<circle cx="${(x0 + x1) / 2}" cy="${(y0 + y1) / 2}" r="${(x1 - x0) / 2}" fill="${p.color}" stroke="#222" stroke-width="0.35"/>`;
+      s += `<rect x="${qx0}" y="${qy0}" width="${qx1 - qx0}" height="${qy1 - qy0}" rx="1" fill="none" stroke="#222" stroke-width="0.5"/>`;
+    }
   }
   return s + '</svg>';
 }
