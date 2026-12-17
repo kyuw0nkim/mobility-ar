@@ -116,7 +116,8 @@ export function scanImage(detector, img, scale = 4) {
 // 차 이름 칸만 사진에서 바로 더 촘촘하게(NAME_SCALE px/mm) 편 것: 종이 전체(4px/mm)에서 오리는 것보다 글씨가 매끈함
 // → { image: ImageData, box: [mm], scale }. 세 차 도안 모두 이름 칸 자리가 같음
 export const NAME_SCALE = 8;
-const NAME_BOX = [43, 31, 167, 59]; // 이름 칸(45.1~164.9 × 33.1~57.1mm) + 여유
+const NB = CAR_TEMPLATES.pbv.ext.nameBox; // 세 차 모두 같은 자리 (도안을 바꾸면 템플릿 따라 자동으로 맞춰짐)
+const NAME_BOX = [NB[0] - 2, NB[1] - 2, NB[2] + 2, NB[3] + 2]; // 이름 칸 + 여유 2mm
 export function scanNameBox(img, H, levels) {
   const image = rectify(img, H, NAME_SCALE, NAME_BOX);
   normalizeColors(image, { levels });

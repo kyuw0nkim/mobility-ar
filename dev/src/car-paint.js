@@ -105,7 +105,7 @@ export function printedSlot(ctx, slot) {
 // hi: 이름 칸만 촘촘하게 편 것 {canvas, box(mm), scale} (스캔할 때 만듦). 있으면 그걸로 (더 매끈), 없으면 종이 전체(4px/mm)에서
 export function extractName(src, t, hi = null) {
   const nb = t.ext.nameBox;
-  const box = [nb[0] + 2.2, nb[1] + 7, nb[2] - 2.2, nb[3] - 1.6]; // 위쪽 안내 줄과 점선 테두리 빼기
+  const box = [nb[0] + 2.2, nb[1] + 2.2, nb[2] - 2.2, nb[3] - 1.6]; // 점선 테두리 빼기 (안내 글은 칸 바깥 위에 있음)
   let x0, y0, x1, y1, ctx = src.getContext('2d'), s = K;
   if (hi) {
     s = hi.scale; ctx = hi.canvas.getContext('2d');

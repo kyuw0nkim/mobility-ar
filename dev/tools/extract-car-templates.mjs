@@ -12,7 +12,7 @@ import { readFileSync, writeFileSync, mkdtempSync, copyFileSync } from 'node:fs'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { NAME_BOX, BACK_MOVE, ROOF_PICK, VEHICLE_NAMES, TEXT_EDITS } from './car-sheet-edits.mjs';
+import { NAME_BOX, BACK_MOVE, ROOF_PICK, VEHICLE_NAMES, TEXT_EDITS, EXT_SHIFT, NAME_BOX_DROP } from './car-sheet-edits.mjs';
 // 인쇄용에서 옮긴 '창문' 글 (TEXT_EDITS의 shift): 앱이 지우는 자리도 같이 옮김
 const WIN_EDIT = TEXT_EDITS.find((e) => String(e.re) === String(/^창문/));
 const winShift = (b, vehicle, k) => { const dx = (WIN_EDIT && WIN_EDIT.shift && WIN_EDIT.shift[vehicle] && WIN_EDIT.shift[vehicle][k]) || 0; return [b[0] + dx, b[1], b[2] + dx, b[3]].map((v) => Math.round(v * 100) / 100); };
@@ -122,6 +122,17 @@ const markersFor = (els, base) => {
   const order = [(b) => b[0] < 105 && b[1] < 148, (b) => b[0] > 105 && b[1] < 148, (b) => b[0] > 105 && b[1] > 148, (b) => b[0] < 105 && b[1] > 148];
   return order.map((f, k) => { const b = sq.find(f); return { id: base + k, c: [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map((p) => p.map(r2)) }; });
 };
+// ① 겉모습: 원본에서 읽은 y를 인쇄용(EXT_SHIFT만큼 내림)에 맞춤. 표식은 그대로
+function shiftExt(spec) {
+  const D = EXT_SHIFT, box = (b) => (b ? [b[0], r2(b[1] + D), b[2], r2(b[3] + D)] : b), boxes = (a) => a.map(box);
+  spec.nameBox = box(spec.nameBox).map((v, i) => (i % 2 ? r2(v + NAME_BOX_DROP) : v)); spec.namePlaceholder = box(spec.namePlaceholder);
+  spec.sides = spec.sides.map((s) => ({
+    ...s, bbox: box(s.bbox), ground: r2(s.ground + D), silhouette: s.silhouette.map(([x, y]) => [x, r2(y + D)]),
+    roof: boxes(s.roof), window: boxes(s.window), pillar: boxes(s.pillar), lower: boxes(s.lower),
+    tires: s.tires.map((c) => ({ ...c, cy: r2(c.cy + D) })), hubs: s.hubs.map((c) => ({ ...c, cy: r2(c.cy + D) })),
+    sensor: box(s.sensor), nameSlot: box(s.nameSlot), hint: boxes(s.hint), labels: boxes(s.labels),
+  }));
+}
 PAGES.forEach((pg, idx) => {
   const n = idx + 1;
   execFileSync('pdftocairo', ['-svg', '-f', String(n), '-l', String(n), PDF, join(tmp, `p${n}.svg`)]);
@@ -185,6 +196,7 @@ PAGES.forEach((pg, idx) => {
     spec.frontRoom = inter[1] ? R(inter[1].bb) : null; // 배송 트럭: 앞칸(센서·컴퓨터)
     spec.hints = T(/짐칸 윗부분|짐칸 문/); // 앞·뒤 모습 위의 연한 안내 글씨 (3D에서는 지움)
   }
+  if (pg.page === 'ext') shiftExt(spec); // 인쇄용은 부제 아래가 EXT_SHIFT만큼 내려가 있음
   out[pg.vehicle][pg.page] = spec;
   console.log(`쪽 ${n} ${pg.vehicle}/${pg.page} 표식 ${spec.markers.map((m) => m.id).join(',')}${spec.sides ? ` 옆 ${spec.sides.length} (바퀴 ${spec.sides.map((s) => s.tires.length).join('/')}, 창 ${spec.sides.map((s) => s.window.length).join('/')}, 지붕 ${spec.sides.map((s) => s.roof.length).join('/')})` : ` 앞뒤 ${spec.views.length} 색 ${spec.swatches.length}`}`);
 });

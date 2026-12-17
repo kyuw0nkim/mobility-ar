@@ -1,6 +1,7 @@
 // 차 도안 PDF 고치기: 원본(sheet-src/차도안-원본.pdf) 위에 바뀐 부분만 덮어 그려 ../RAIM-AR-차도안.pdf를 만든다.
 //  - 쪽마다 제목 → '나의 자율주행 자동차 디자인 ① 겉모습' 등으로 통일
-//  - ① 겉모습의 '내 차 이름' 칸 좌우를 줄임 (NAME_BOX)
+//  - ① 부제 아래 전부(이름 칸·옆면)를 EXT_SHIFT만큼 아래로 내려 여백을 줌 (원본 그리기 명령에 이동을 끼워 넣음: stripExterior)
+//  - ① 겉모습의 이름 칸 좌우를 줄이고(NAME_BOX) 회색 점선으로, 안내(칸 왼쪽 끝에 맞춤), '내 PBV 이름 (크고 진하게 써요)'는 칸 바깥 위에
 //  - ① 옆면의 '차 이름이 들어갈 자리' 칸을 원본 그림에서 지움 (stripExterior)
 //  - ② 앞모습(PBV '한쪽 끝')을 빼고 뒷모습을 그 자리로 옮김, 지붕 색 고르기를 크게 (INT_BAND·BACK_MOVE·ROOF_PICK)
 //  - ② 실내 칸의 격자무늬 배경과 '사람 1명 크기' 원·글씨를 뺌 (원본 그리기 명령에서 그 부분만 지움)
@@ -9,7 +10,7 @@
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { PDFDocument, PDFName, decodePDFRawStream } from 'pdf-lib';
-import { TITLE, PAGE_SUBTITLES, NAME_BOX, NAME_SLOTS, INT_BAND, BACK_MOVE, ROOF_PICK, TEXT_EDITS } from './car-sheet-edits.mjs';
+import { TITLE, PAGE_SUBTITLES, NAME_BOX, NAME_SLOTS, INT_BAND, BACK_MOVE, ROOF_PICK, TEXT_EDITS, EXT_SHIFT, NAME_BOX_DROP } from './car-sheet-edits.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -37,9 +38,11 @@ function textEdits({ ext, vehicle, n }) {
     const lines = LINES[n - 1].filter((l) => e.re.test(l.text));
     if (!lines.length) throw new Error(`${n}쪽: '${e.re}' 줄을 못 찾았어요`);
     lines.sort((a, b) => a.bb[1] - b.bb[1]);
-    for (const [li, { bb: [ox0, y0, ox1, y1] }] of lines.entries()) {
+    for (const [li, { bb: [ox0, oy0, ox1, y1] }] of lines.entries()) {
       const dx = (e.shift && e.shift[vehicle] && e.shift[vehicle][li]) || 0, x0 = ox0 + dx, x1 = ox1 + dx;
-      const h = y1 - y0;
+      let y0 = oy0;
+      const h = y1 - y0, dy = ext && !e.fixed ? EXT_SHIFT : 0; // ① 부제 아래 글은 내려간 자리에
+      y0 += dy;
       if (e.bg !== 'none') s += `<rect x="${x0 - 0.5}" y="${y0 - 0.2}" width="${x1 - x0 + 1}" height="${h + 0.4}" fill="${e.bg || '#fff'}"/>`;
       if (e.text) s += `<text x="${e.center ? (x0 + x1) / 2 : x0}" y="${y0 + 0.81 * h}"${e.center ? ' text-anchor="middle"' : ''} font-family='${FONT}' font-weight="${e.weight || 400}" font-size="${(h / 1.45).toFixed(2)}" fill="${e.color}">${esc(e.text)}</text>`;
     }
@@ -63,11 +66,10 @@ function overlay({ sub, ext, slots, vehicle, n }) {
   s += `<rect x="21.5" y="8.4" width="167" height="12.8" fill="#fff"/>`;
   s += `<text x="105" y="18.14" text-anchor="middle" font-family='${FONT}' font-weight="700" font-size="7" fill="#333">${TITLE} ${sub}</text>`;
   if (ext) {
-    s += `<rect x="28.6" y="31.6" width="152.8" height="26.6" fill="#fff"/>`;
-    s += `<rect x="${nb.x0}" y="${nb.y0}" width="${nb.x1 - nb.x0}" height="${nb.y1 - nb.y0}" rx="4" fill="#fff" stroke="rgb(224,168,0)" stroke-width="0.7" stroke-dasharray="3 2"/>`;
-    s += `<text x="${nb.x0 + 4}" y="38.61" font-family='${FONT}' font-weight="700" font-size="3.6" fill="rgb(176,125,0)">내 차 이름</text>`;
-    s += `<text x="${nb.x1 - 4}" y="38.61" text-anchor="end" font-family='${FONT}' font-weight="400" font-size="3" fill="rgb(176,125,0)">여기 쓴 글씨가 차 앞면에 들어가요</text>`;
-    s += `<text x="105" y="51.1" text-anchor="middle" font-family='${FONT}' font-weight="700" font-size="5" fill="rgb(232,220,176)">크고 진하게 써요</text>`;
+    s += `<rect x="28.6" y="${31.6 + EXT_SHIFT}" width="152.8" height="26.6" fill="#fff"/>`;
+    s += `<rect x="${nb.x0}" y="${nb.y0 + EXT_SHIFT + NAME_BOX_DROP}" width="${nb.x1 - nb.x0}" height="${nb.y1 - nb.y0}" rx="4" fill="#fff" stroke="#999" stroke-width="0.7" stroke-dasharray="3 2"/>`;
+    // 안내 글은 점선 칸 바깥(위)에: 칸 안은 이름만 쓰는 빈 칸
+    s += `<text x="${nb.x0 - 0.2}" y="${30.3 + EXT_SHIFT}" font-family='${FONT}' font-weight="700" font-size="4.2" fill="#000">내 PBV 이름 <tspan font-weight="400" font-size="3.6">(크고 진하게 써요)</tspan></text>`;
     // 옆면 이름 자리 칸: 점선 두께(0.5mm)까지 흰색으로 덮음 (그 자리는 흰 차체라 그대로 '그리는 곳'이 됨)
   } else {
     // ② 앞·뒤: 띠를 흰색으로 덮고 → 뒷모습만 왼쪽으로 옮겨 그림 → 오른쪽에 큰 지붕 색 칸
@@ -99,6 +101,7 @@ const DOOR = /1 1 1 RG [\d.]+ w\nq 1 0 0 1 0 0 cm\n[\d. ]+m [\d. ]+l S Q\n0\.184
 // ① 옆면: '차 이름이 들어갈 자리' 칸(주황 점선·안내 글씨)과 '여기에 자유롭게 그려요', 원래 창문 글씨를 원본에서 지움
 // (흰 네모로 덮으면 바퀴 덮개 위쪽이 같이 가려져서). 점선 설정은 남겨 다음 그림이 그대로 그려지게
 const SLOT = /(0\.878431 0\.658824 0 RG(?: 1\.417323 w\n| )\[ 5\.669291 4\.251969\] 0 d\n)q 1 0 0 1 0 0 cm\n[^]*?S Q\n0\.788235 0\.65098 0\.25098 rg BT\n[^]*?ET\n0\.733333 0\.733333 0\.733333 rg BT\n[^]*?ET\n/g;
+const NAME_BOX_START = '1 0.992157 0.94902 rg 0.878431 0.658824 0 RG 1.984252 w\n'; // 원본 '내 차 이름' 칸 (연노랑 바탕·주황 점선) 그리기 시작
 const WIN_LABEL = /0\.254902 0\.329412 0\.419608 rg BT\n[^]*?ET\n/g;
 function stripExterior(page, i, doc) {
   const ref = page.node.Contents();
@@ -107,6 +110,11 @@ function stripExterior(page, i, doc) {
   const ns = (txt.match(SLOT) || []).length, nw = (txt.match(WIN_LABEL) || []).length;
   if (ns !== 2 || nw !== 2) throw new Error(`${i + 1}쪽: 이름 자리 ${ns}개, 창문 글씨 ${nw}개 (2개씩이어야 해요)`);
   txt = txt.replace(SLOT, '$1').replace(WIN_LABEL, '');
+  // 부제 글씨 바로 뒤(이름 칸 그리기 앞)에 아래로 이동을 끼워 넣음: 이름 칸·옆면 두 장이 함께 내려감 (표식·제목·부제는 그대로). 줄 좌표는 아래로 갈수록 커짐(pt)
+  if (!txt.includes(NAME_BOX_START)) throw new Error(`${i + 1}쪽: 이름 칸 그리기 시작을 못 찾았어요`);
+  // (원본은 그리기 묶음이 '\nQ q\n'로 끊겨 있어서 이동이 풀림 → 끊길 때마다 다시 끼워 넣음)
+  const MOVE = `1 0 0 1 0 ${((EXT_SHIFT * 72) / 25.4).toFixed(3)} cm\n`, at = txt.indexOf(NAME_BOX_START);
+  txt = txt.slice(0, at) + MOVE + txt.slice(at).split('\nQ q\n').join('\nQ q\n' + MOVE);
   console.log(`${i + 1}쪽: 옆면 이름 자리·안내 글씨·창문 글씨 지움`);
   page.node.set(PDFName.of('Contents'), doc.context.register(doc.context.flateStream(Buffer.from(txt, 'latin1'))));
 }
