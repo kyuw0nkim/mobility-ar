@@ -12,7 +12,7 @@ import { readFileSync, writeFileSync, mkdtempSync, copyFileSync } from 'node:fs'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { NAME_BOX, BACK_MOVE, ROOF_PICK, VEHICLE_NAMES, TEXT_EDITS, EXT_SHIFT } from './car-sheet-edits.mjs';
+import { NAME_BOX, BACK_MOVE, ROOF_PICK, VEHICLE_NAMES, TEXT_EDITS, EXT_SHIFT, NAME_BOX_DROP } from './car-sheet-edits.mjs';
 // 인쇄용에서 옮긴 '창문' 글 (TEXT_EDITS의 shift): 앱이 지우는 자리도 같이 옮김
 const WIN_EDIT = TEXT_EDITS.find((e) => String(e.re) === String(/^창문/));
 const winShift = (b, vehicle, k) => { const dx = (WIN_EDIT && WIN_EDIT.shift && WIN_EDIT.shift[vehicle] && WIN_EDIT.shift[vehicle][k]) || 0; return [b[0] + dx, b[1], b[2] + dx, b[3]].map((v) => Math.round(v * 100) / 100); };
@@ -125,7 +125,7 @@ const markersFor = (els, base) => {
 // ① 겉모습: 원본에서 읽은 y를 인쇄용(EXT_SHIFT만큼 내림)에 맞춤. 표식은 그대로
 function shiftExt(spec) {
   const D = EXT_SHIFT, box = (b) => (b ? [b[0], r2(b[1] + D), b[2], r2(b[3] + D)] : b), boxes = (a) => a.map(box);
-  spec.nameBox = box(spec.nameBox); spec.namePlaceholder = box(spec.namePlaceholder);
+  spec.nameBox = box(spec.nameBox).map((v, i) => (i % 2 ? r2(v + NAME_BOX_DROP) : v)); spec.namePlaceholder = box(spec.namePlaceholder);
   spec.sides = spec.sides.map((s) => ({
     ...s, bbox: box(s.bbox), ground: r2(s.ground + D), silhouette: s.silhouette.map(([x, y]) => [x, r2(y + D)]),
     roof: boxes(s.roof), window: boxes(s.window), pillar: boxes(s.pillar), lower: boxes(s.lower),
