@@ -47,7 +47,7 @@ function textEdits({ ext, vehicle, n }) {
 // 원본 쪽의 한 부분(mm 네모)을 600dpi 그림으로 (뒷모습 옮기기용)
 function cropPng(n, [x0, y0, x1, y1]) {
   const d = 600 / 25.4, f = join(tmpd, `c${n}`);
-  execFileSync('pdftoppm', ['-r', '600', '-f', String(n), '-l', String(n), '-x', String(Math.round(x0 * d)), '-y', String(Math.round(y0 * d)), '-W', String(Math.round((x1 - x0) * d)), '-H', String(Math.round((y1 - y0) * d)), '-png', '-singlefile', SRC, f]);
+  execFileSync('pdftoppm', ['-r', '600', '-f', String(n), '-l', String(n), '-x', String(Math.round(x0 * d)), '-y', String(Math.round(y0 * d)), '-W', String(Math.round((x1 - x0) * d)), '-H', String(Math.round((y1 - y0) * d)), '-png', '-singlefile', STRIPPED, f]);
   return 'data:image/png;base64,' + readFileSync(f + '.png').toString('base64');
 }
 // 원본 치수 (mm): 제목 기준선 18.14, 7mm 굵게 #333. 이름 칸 x 30~180, y 33.0~56.74, 모서리 4, 테두리 0.7 점선 3/2
@@ -118,7 +118,7 @@ function stripInterior(doc) {
     txt = txt.split(CREAM).join('1 1 1 rg');
     const at = txt.indexOf(GRID_COLOR);
     if (at < 0) throw new Error(`${i + 1}쪽: 격자선을 못 찾았어요 (원본이 바뀌었나요?)`);
-    const head = txt.slice(0, at + GRID_COLOR.length);
+    let head = txt.slice(0, at + GRID_COLOR.length);
     let rest = txt.slice(at + GRID_COLOR.length);
     const n = (rest.match(GRID) || [''])[0].split('S Q').length - 1;
     if (n < 10) throw new Error(`${i + 1}쪽: 격자선 ${n}개만 찾았어요`);
@@ -130,11 +130,20 @@ function stripInterior(doc) {
       if (!DOOR.test(rest)) throw new Error(`${i + 1}쪽: 문 표시를 못 찾았어요`);
       rest = rest.replace(DOOR, '');
     }
+    if (PAGES[i].vehicle === 'truck') {
+      // '짐칸 문', '(센서·컴퓨터)', '← 짐 싣는 문' 글씨
+      const TRUCK_TXT = [/0\.733333 0\.733333 0\.733333 rg BT\n8\.503906 0 0 -8\.503906 324\.640625 162\.192391 Tm\n[^]*?ET\n/, /8\.503906 0 0 -8\.503906 435\.59375 481\.208016 Tm\n\/f-1-0 1 Tf\n\[<[0-9a-f]+>\]TJ\n/, /0\.184314 0\.490196 0\.882353 rg BT\n9\.071289 0 0 -9\.071289 59\.527344 616\.589505 Tm\n[^]*?ET\n/];
+      for (const re of TRUCK_TXT) { if (re.test(head)) { head = head.replace(re, ''); continue; } if (!re.test(rest)) throw new Error(`${i + 1}쪽: 트럭 글씨를 못 찾았어요 ${re}`); rest = rest.replace(re, ''); }
+    }
     console.log(`${i + 1}쪽: 격자선 ${n}개${hadPerson ? ', 사람 1명 크기 원·글씨' : ''} 지움`);
     page.node.set(PDFName.of('Contents'), doc.context.register(doc.context.flateStream(Buffer.from(head + rest, 'latin1'))));
   });
 }
 
+const doc = await PDFDocument.load(readFileSync(SRC));
+stripInterior(doc);
+const STRIPPED = join(tmpd, 'stripped.pdf');
+writeFileSync(STRIPPED, await doc.save());
 const b = await chromium.launch();
 const p = await b.newPage();
 const html = `<!doctype html><meta charset="utf-8"><style>@page{size:210mm 297mm;margin:0}html,body{margin:0}.pg{width:210mm;height:297mm;break-after:page;overflow:hidden}.pg svg{display:block}</style>` +
@@ -144,8 +153,6 @@ await p.evaluate(() => document.fonts.ready);
 const ovBytes = await p.pdf({ preferCSSPageSize: true, printBackground: true });
 await b.close();
 
-const doc = await PDFDocument.load(readFileSync(SRC));
-stripInterior(doc);
 const ov = await PDFDocument.load(ovBytes);
 const pages = doc.getPages();
 const embedded = await doc.embedPdf(ov, PAGES.map((_, i) => i));
