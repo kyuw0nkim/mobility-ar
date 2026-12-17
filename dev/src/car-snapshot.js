@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { makeDrawnCar, carEnvironment, forgetEnvironment } from './car-model.js';
 import { disposeObject } from './scene.js';
 
-export function carSnapshot(painted, { w = 900, h = 640, ang = -2.2 } = {}) {
+export function carSnapshot(painted, { w = 900, h = 640, ang = -2.2, dist = 25 } = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -16,7 +16,7 @@ export function carSnapshot(painted, { w = 900, h = 640, ang = -2.2 } = {}) {
     const car = makeDrawnCar({ length: 10 }, painted, { envMap: carEnvironment(renderer) });
     scene.add(car);
     const H = car.userData.shape.H;
-    camera.position.set(Math.cos(ang) * 25, Math.sin(ang) * 25, 8);
+    camera.position.set(Math.cos(ang) * dist, Math.sin(ang) * dist, 8 * dist / 25);
     camera.lookAt(0, 0, H * 0.42);
     renderer.render(scene, camera);
     const url = canvas.toDataURL('image/png');

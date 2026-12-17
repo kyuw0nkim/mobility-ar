@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { makeDrawnCar, carEnvironment } from './car-model.js';
 import { CAR_TEMPLATES } from './car-templates.js';
 import { carInfo, paintFromServer } from './show-client.js';
-import { carSnapshot } from './car-snapshot.js';
+import { carPolaroid } from './car-polaroid.js';
 
 const $ = (id) => document.getElementById(id);
 const page = $('page');
@@ -60,11 +60,33 @@ async function main() {
   const up = () => { drag = null; idleSince = performance.now(); };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   $('inside').onclick = () => { target = target > 0.5 ? 0 : 1; $('inside').textContent = target ? '지붕 닫기' : '안쪽 보기'; };
-  $('save').onclick = () => {
+  // 사진 저장: 폴라로이드 한 장 (날짜 = 전시에서 차를 만든 날).
+  // 미리 만들어 두어 누르자마자 저장/공유 (아이폰 공유 창은 누른 직후에만 열려서, 기다린 뒤 열면 거절됨)
+  const shotName = `RAIM-${meta.vehicle || 'car'}-${made.getFullYear()}${String(made.getMonth() + 1).padStart(2, '0')}${String(made.getDate()).padStart(2, '0')}.png`;
+  let shot = null;
+  const makeShot = () => (shot = shot || carPolaroid(painted, { date: made, label: `나만의 ${vn}` }).then((blob) => { window.__raimPolaroid = blob; return blob; }).catch((e) => { shot = null; throw e; }));
+  setTimeout(() => makeShot().catch(() => {}), 1200);
+  const download = (blob) => {
     const a = document.createElement('a');
-    a.href = carSnapshot(painted, { w: 1200, h: 860 });
-    a.download = `나만의-${vn}.png`;
-    a.click();
+    a.href = URL.createObjectURL(blob); a.download = shotName; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  };
+  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  $('save').onclick = async () => {
+    const b = $('save'); if (b.disabled) return;
+    const ready = window.__raimPolaroid;
+    if (ready && ios && navigator.canShare) {
+      // 이미 만들어 둔 사진: 기다림 없이 바로 공유 창 (→ 사진에 저장)
+      const file = new File([ready], shotName, { type: 'image/png' });
+      if (navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') download(ready); }
+        return;
+      }
+    }
+    b.disabled = true; b.textContent = '사진 만드는 중…';
+    try { download(await makeShot()); }
+    catch (e) { alert('사진을 만들지 못했어요. 잠시 뒤 다시 눌러 주세요.'); }
+    finally { b.disabled = false; b.textContent = '사진 저장'; }
   };
   renderer.setAnimationLoop(() => {
     const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
