@@ -1,6 +1,8 @@
 // 차 도안 PDF(6쪽: PBV·로보택시·배송 트럭 × ①겉모습·②앞뒤와 실내)에서 앱이 쓰는 치수를 뽑는다
 //  → src/car-templates.js (종이 mm 좌표: 표식, 실루엣, 창문·지붕 띠, 바퀴, 이름 칸, 앞·뒤 모습, 지붕 색 칸, 실내 칸)
 //  → assets/car-<차>-<쪽>.png (빈 도안 그림, 4px/mm: 스캔하지 않은 쪽의 기본 그림)
+//  → assets/car-<차>-front.png (원본의 앞모습 그림, 4px/mm: 지금 도안에는 앞모습이 없어 3D 앞면은 이 그림 + 내 차 이름)
+//  ② 쪽 치수(views)는 원본 자리 그대로(앱이 찍은 그림을 원본 배치로 되돌려 씀). swatches = 지금 도안의 큰 지붕 색 칸, old.swatches = 예전 도안
 // 사용: node tools/extract-car-templates.mjs [원본 PDF] [인쇄용 PDF]   (pdftocairo·pdftotext·pdftoppm 필요)
 //  치수는 원본(sheet-src/차도안-원본.pdf)에서 읽고 바꾼 것(car-sheet-edits.mjs: 이름 칸)을 반영,
 //  빈 도안 그림은 인쇄용(../RAIM-AR-차도안.pdf, edit-car-sheet.mjs가 만듦)에서
@@ -10,7 +12,7 @@ import { readFileSync, writeFileSync, mkdtempSync, copyFileSync } from 'node:fs'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { NAME_BOX } from './car-sheet-edits.mjs';
+import { NAME_BOX, BACK_MOVE, ROOF_PICK, VEHICLE_NAMES } from './car-sheet-edits.mjs';
 const PDF = process.argv[2] || 'sheet-src/차도안-원본.pdf';
 const PRINT_PDF = process.argv[3] || '../RAIM-AR-차도안.pdf';
 const tmp = mkdtempSync(join(tmpdir(), 'cartpl-'));
@@ -24,9 +26,9 @@ const PAGES = [
   { vehicle: 'truck', page: 'ext', base: 224 }, { vehicle: 'truck', page: 'int', base: 228 },
 ];
 const VEHICLES = {
-  pbv: { name: 'PBV', both: true, roof: '#2a3444' }, // 앞뒤 구분 없음
-  taxi: { name: '로보택시', both: false, roof: '#f5b700' },
-  truck: { name: '배송 트럭', both: false, roof: '#3aa655' },
+  pbv: { name: VEHICLE_NAMES.pbv, both: true, roof: '#2a3444' }, // 앞뒤 구분 없음
+  taxi: { name: VEHICLE_NAMES.taxi, both: false, roof: '#f5b700' },
+  truck: { name: VEHICLE_NAMES.truck, both: false, roof: '#3aa655' },
 };
 
 const col = (s) => {
@@ -161,12 +163,21 @@ PAGES.forEach((pg, idx) => {
       const band = (c) => mine.filter((e) => e.fill && same(e.fill, c) && e.clips.length).map((e) => R(e.clips.reduce((b, cp) => isect(b, bboxOf(cp)), e.bb)));
       return { view: k === 0 ? 'front' : 'back', bbox: R(vb), roof: band(NAVY), window: band(GLASS), lower: band(GREY) };
     });
-    spec.swatches = els.filter((e) => e.fill && e.stroke && Math.abs(e.bb[2] - e.bb[0] - 9) < 1 && e.bb[0] > 150 && e.bb[1] < 100).map((e) => {
+    const oldSwatches = els.filter((e) => e.fill && e.stroke && Math.abs(e.bb[2] - e.bb[0] - 9) < 1 && e.bb[0] > 150 && e.bb[1] < 100).map((e) => {
       const cx = (e.bb[0] + e.bb[2]) / 2, cy = (e.bb[1] + e.bb[3]) / 2;
       const box = els.find((b) => !b.fill && b.stroke && Math.abs(b.bb[2] - b.bb[0] - 5) < 0.6 && Math.abs((b.bb[1] + b.bb[3]) / 2 - cy) < 1 && b.bb[0] > cx && b.bb[0] < cx + 12);
       return { color: hex(e.fill), circle: R(e.bb), box: R(box.bb) };
     });
     const inter = els.filter((e) => e.fill && e.stroke && same(e.stroke, INK) && e.bb[2] - e.bb[0] > 50 && e.bb[1] > 100 && e.bb[3] < 230).sort((a, b) => (b.bb[2] - b.bb[0]) - (a.bb[2] - a.bb[0]));
+    spec.swatches = ROOF_PICK.map((p) => ({ color: p.color, circle: R(p.circle), box: R(p.box) }));
+    spec.old = { swatches: oldSwatches }; // 예전 도안(앞모습이 있고 지붕 색 칸이 작은 것)
+    spec.moveBack = { dx: r2(BACK_MOVE[pg.vehicle].dx), box: R(BACK_MOVE[pg.vehicle].box) }; // 지금 도안: 뒷모습이 dx만큼 왼쪽에
+    { // 원본 앞모습 그림 (바깥 1mm 더)
+      const F = spec.views[0].bbox, d = 101.6 / 25.4;
+      execFileSync('pdftoppm', ['-r', '101.6', '-f', String(n), '-l', String(n), '-x', String(Math.floor((F[0] - 1) * d)), '-y', String(Math.floor((F[1] - 1) * d)), '-W', String(Math.ceil((F[2] - F[0] + 2) * d)), '-H', String(Math.ceil((F[3] - F[1] + 2) * d)), '-png', '-singlefile', PDF, join(tmp, `f${n}`)]);
+      copyFileSync(join(tmp, `f${n}.png`), `assets/car-${pg.vehicle}-front.png`);
+      spec.frontArt = [r2(Math.floor((F[0] - 1) * d) / d), r2(Math.floor((F[1] - 1) * d) / d)]; // 그림 왼쪽 위 (mm)
+    }
     spec.interior = R(inter[0].bb);
     spec.frontRoom = inter[1] ? R(inter[1].bb) : null; // 배송 트럭: 앞칸(센서·컴퓨터)
     spec.hints = T(/짐칸 윗부분|짐칸 문/); // 앞·뒤 모습 위의 연한 안내 글씨 (3D에서는 지움)

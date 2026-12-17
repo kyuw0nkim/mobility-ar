@@ -1,11 +1,11 @@
 // 관람객 흐름: [시작하기] → 도안 두 장 스캔(① 겉모습, ② 앞·뒤와 실내, 순서 상관없음) → 3D 미리보기 → [이 차로 달리기] → AR
 //  - 화면 위 진행 단계: 1 겉모습 → 2 앞·뒤와 실내 → 3 나만의 차 확인 (찍은 쪽은 ✓, 지금 할 단계는 진하게)
 //  - 큰 안내 카드: 제목(무엇을) + 설명(어떻게) + 작은 도안 그림(카메라에서 찾은 모서리 무늬가 초록)
-//  - 표식 번호로 어느 차(PBV·로보택시·배송 트럭)의 몇 쪽인지 알아서, 아무 장이나 먼저 비춰도 된다
+//  - 표식 번호로 어느 차(PBV(셔틀형)·택시(승용형)·트럭(화물형))의 몇 쪽인지 알아서, 아무 장이나 먼저 비춰도 된다
 //  - 한 장만 찍고 [이 장만으로 만들기]를 누르면 나머지 쪽은 빈 도안 그림으로
 // 카메라(getUserMedia)는 미리보기로 넘어갈 때 끈다 (AR이 시작될 때 ARCore가 카메라를 써야 해서).
 import * as THREE from 'three';
-import { sheetMarkers, sheetHomography, rectify, normalizeColors, scanImage, MARKER_MAP } from './car-scan.js';
+import { sheetMarkers, sheetHomography, rectify, normalizeColors, scanImage, scanNameBox, MARKER_MAP } from './car-scan.js';
 import { CAR_TEMPLATES } from './car-templates.js';
 import { paintCar } from './car-paint.js';
 import { makeDrawnCar, carEnvironment } from './car-model.js';
@@ -14,7 +14,7 @@ import { disposeObject } from './scene.js';
 const $ = (id) => document.getElementById(id);
 const DET_W = 960; // 찾기용 축소 영상 폭
 const AUTO_FRAMES = 4; // 표식이 4개 이만큼 이어서 보이고 흔들림이 작으면 저절로 찍음
-const PAGE_NAME = { ext: '① 겉모습', int: '② 앞뒤와 실내' };
+const PAGE_NAME = { ext: '① 겉모습', int: '② 뒷모습과 실내' };
 // 받침에 따라 조사 고르기: josa('실내', '은', '는') → '실내는'. 받침 ㄹ이면 '로'(으로/로)
 const josa = (w, a, b) => {
   const c = w.charCodeAt(w.length - 1) - 0xac00;
@@ -24,7 +24,7 @@ const josa = (w, a, b) => {
   return jong ? a : b;
 };
 export const DEFAULT_VEHICLE = 'taxi';
-const STEPS = ['겉모습', '앞뒤와 실내', '나만의 차 확인'];
+const STEPS = ['겉모습', '뒷모습과 실내', '나만의 차 확인'];
 const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 // 진행 단계 표시. states: 단계마다 'done' | 'current' | 'todo'
 export function stepperHtml(states) {
@@ -182,10 +182,13 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     let hm = sheetHomography(found.markers);
     if (!hm || !hm.ok || found.vehicle !== last.found.vehicle || found.page !== last.found.page) { found = last.found; hm = sheetHomography(found.markers); }
     const flat = rectify(img, hm.H, 4);
-    normalizeColors(flat);
-    await addPage(found.vehicle, found.page, toCanvas(flat));
+    const levels = normalizeColors(flat);
+    const cv = toCanvas(flat);
+    if (found.page === 'ext') cv.nameHi = nameHiCanvas(scanNameBox(img, hm.H, levels)); // 차 이름은 따로 촘촘하게
+    await addPage(found.vehicle, found.page, cv);
     busy = false;
   }
+  function nameHiCanvas(n) { return { canvas: toCanvas(n.image), box: n.box, scale: n.scale }; }
   function toCanvas(flat) {
     const cv = document.createElement('canvas');
     cv.width = flat.width; cv.height = flat.height;
@@ -221,7 +224,7 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     for (const p of ['ext', 'int']) {
       const c = $(p === 'ext' ? 'previewFlat' : 'previewFlat2');
       c.width = 420; c.height = 594;
-      c.getContext('2d').drawImage(painted[p], 0, 0, c.width, c.height);
+      c.getContext('2d').drawImage(p === 'int' ? painted.intSheet : painted[p], 0, 0, c.width, c.height);
     }
     $('previewFlatWrap').hidden = !scanned;
     startPreview3D();
@@ -314,7 +317,7 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     async scanImageData(img) {
       if (!ensureDetector()) return { ok: false };
       const res = scanImage(detector, img, 4);
-      if (res.ok) await addPage(res.vehicle, res.page, toCanvas(res.image));
+      if (res.ok) { const cv = toCanvas(res.image); if (res.nameHi) cv.nameHi = nameHiCanvas(res.nameHi); await addPage(res.vehicle, res.page, cv); }
       return { ok: res.ok, found: res.found, err: res.err, vehicle: res.vehicle, page: res.page };
     },
     get previewOpen() { return pv ? pv.open : null; },

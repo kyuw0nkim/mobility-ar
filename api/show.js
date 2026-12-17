@@ -5,18 +5,19 @@
 //
 //  GET  ?a=list[&since=ver] 최근 차 목록 (since가 지금 ver와 같으면 {same: true}만) [{id, vehicle, t}] (새 것부터, 최대 LIST_N대) + ver(바뀔 때마다 +1)
 //  GET  ?a=car&id=         차 하나의 정보 (집에서 보기)
-//  GET  ?a=img&id=&k=ext|int  도안 사진 (JPEG, 한 번 올라가면 안 바뀌므로 오래 캐시)
-//  POST ?a=add  {vehicle, ext, int, dev}   (ext·int: JPEG base64 또는 data URL, 하나는 있어야 함) → {id}
+//  GET  ?a=img&id=&k=ext|int|name  도안 사진 (JPEG) · 차 이름 그림 (투명 PNG). 한 번 올라가면 안 바뀌므로 오래 캐시
+//  POST ?a=add  {vehicle, ext, int, name?, dev}   (ext·int: JPEG base64 또는 data URL, 하나는 있어야 함. name: 오려 낸 손글씨 이름 PNG data URL, 없어도 됨) → {id}
 //  POST ?a=del  {id, pin}    관리자: 차 하나 지우기
 //  POST ?a=clear {pin}       관리자: 모두 지우기
 //
-// 보관: 차마다 KEEP_DAYS일 뒤 저절로 사라짐. 저장하는 것은 도안 사진 두 장과 차 종류뿐 (손글씨 이름은 사진 안에 있음).
+// 보관: 차마다 KEEP_DAYS일 뒤 저절로 사라짐. 저장하는 것은 도안 사진 두 장, 그 사진에서 오려 낸 손글씨 이름 그림, 차 종류뿐.
 'use strict';
 
 const KEEP_DAYS = 7;
 const KEEP_S = KEEP_DAYS * 86400;
 const LIST_N = 40; // 목록으로 돌려주는 최근 차 수 (모니터는 그중 최근 12대만 달림)
 const MAX_IMG = 700 * 1024; // base64 글자 수 (사진 한 장 약 500KB까지)
+const MAX_NAME = 400 * 1024; // 이름 그림 (보통 20~80KB)
 const VEHICLES = ['pbv', 'taxi', 'truck'];
 const ID_RE = /^[a-z0-9]{10}$/;
 
@@ -33,6 +34,12 @@ const b64 = (s) => {
   const v = m ? m[1] : s;
   if (v.length > MAX_IMG || !/^\/9j\/[A-Za-z0-9+/=]+$/.test(v)) return undefined; // JPEG 아니거나 너무 큼
   return v;
+};
+const png64 = (s) => { // 손글씨 이름 그림 (없으면 null, 이상하면 undefined)
+  if (s === undefined || s === null || s === '') return null;
+  const m = typeof s === 'string' && /^data:image\/png;base64,(.*)$/.exec(s);
+  if (!m || m[1].length > MAX_NAME || !/^iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(m[1])) return undefined;
+  return m[1];
 };
 
 // Upstash REST: 명령 여러 개를 한 번에 (pipeline)
@@ -113,11 +120,11 @@ function makeHandler(getRedis = upstash, { pin = () => process.env.SHOW_ADMIN_PI
         }
         if (a === 'img') {
           const k = q.get('k');
-          if (k !== 'ext' && k !== 'int') return send(400, { error: 'bad-k' });
+          if (k !== 'ext' && k !== 'int' && k !== 'name') return send(400, { error: 'bad-k' });
           const [v] = await redis([['GET', `car:${id}:${k}`]]);
           if (!v) return send(404, { error: 'gone' });
           res.statusCode = 200;
-          res.setHeader('Content-Type', 'image/jpeg');
+          res.setHeader('Content-Type', k === 'name' ? 'image/png' : 'image/jpeg');
           res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
           return res.end(Buffer.from(v, 'base64'));
         }
@@ -130,6 +137,8 @@ function makeHandler(getRedis = upstash, { pin = () => process.env.SHOW_ADMIN_PI
         if (!VEHICLES.includes(vehicle)) return send(400, { error: 'bad-vehicle' });
         const ext = b64(body.ext), int = b64(body.int);
         if (ext === undefined || int === undefined || (!ext && !int)) return send(400, { error: 'bad-image' });
+        const name = ext ? png64(body.name) : null; // 이름은 겉모습 도안이 있을 때만
+        if (name === undefined) return send(400, { error: 'bad-name' });
         // 같은 곳에서 너무 자주 보내면 거절 (버튼 연타·장난)
         const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
         // 전시장 태블릿들은 인터넷 주소(ip)가 같으므로 기기 표시(dev)까지 묶어서
@@ -137,10 +146,11 @@ function makeHandler(getRedis = upstash, { pin = () => process.env.SHOW_ADMIN_PI
         const [okRate] = await redis([['SET', `rl:${ip}:${dev}`, '1', 'NX', 'EX', 4]]);
         if (okRate !== 'OK') return send(429, { error: 'too-fast' });
         const id = makeId();
-        const meta = { id, vehicle, t: Date.now(), ext: !!ext, int: !!int };
+        const meta = { id, vehicle, t: Date.now(), ext: !!ext, int: !!int, ...(name ? { name: true } : {}) };
         const cmds = [['SET', `car:${id}`, JSON.stringify(meta), 'EX', KEEP_S]];
         if (ext) cmds.push(['SET', `car:${id}:ext`, ext, 'EX', KEEP_S]);
         if (int) cmds.push(['SET', `car:${id}:int`, int, 'EX', KEEP_S]);
+        if (name) cmds.push(['SET', `car:${id}:name`, name, 'EX', KEEP_S]);
         cmds.push(['LPUSH', 'cars:recent', id], ['LTRIM', 'cars:recent', 0, LIST_N - 1], ['INCR', 'cars:ver']);
         await redis(cmds);
         return send(200, { id, keepDays: KEEP_DAYS });
@@ -156,7 +166,7 @@ function makeHandler(getRedis = upstash, { pin = () => process.env.SHOW_ADMIN_PI
           [ids] = await redis([['LRANGE', 'cars:recent', 0, -1]]);
           await redis([['DEL', 'cars:recent']]);
         }
-        const keys = ids.flatMap((id) => [`car:${id}`, `car:${id}:ext`, `car:${id}:int`]);
+        const keys = ids.flatMap((id) => [`car:${id}`, `car:${id}:ext`, `car:${id}:int`, `car:${id}:name`]);
         await redis([...(keys.length ? [['DEL', ...keys]] : []), ['INCR', 'cars:ver']]);
         return send(200, { ok: true, n: ids.length });
       }

@@ -1,6 +1,7 @@
 // 내 차 자랑하기: 태블릿(올리기)·모니터(퍼레이드)·집에서 보기 페이지가 함께 쓰는 것
 // 서버는 api/show (dev/api/show.cjs). 올리는 것은 스캔한 도안 사진(펴진 A4) 두 장과 차 종류뿐이고,
-// 받는 쪽이 태블릿과 똑같이 paintCar로 다시 칠한다 (손글씨 이름도 사진에서 다시 오려 냄).
+// 받는 쪽이 태블릿과 똑같이 paintCar로 다시 칠한다. 손글씨 이름은 태블릿이 촘촘하게 오린 투명 PNG를 따로 보내 그대로 씀
+// (줄인 JPEG에서 다시 오리면 흐릿하고 가장자리가 지저분해서. 예전에 올린 차는 이름 그림이 없어 사진에서 다시 오려 냄).
 import qrcode from 'qrcode-generator';
 import { paintCar, newCanvas } from './car-paint.js';
 
@@ -43,7 +44,8 @@ function pageJpeg(cv) {
 
 // snap: {vehicle, ext: 캔버스|null, int: 캔버스|null} → {id}
 export async function sendCar(snap) {
-  const body = JSON.stringify({ vehicle: snap.vehicle, ext: pageJpeg(snap.ext), int: pageJpeg(snap.int), dev: deviceId() });
+  const nm = snap.painted && snap.painted.nameCanvas;
+  const body = JSON.stringify({ vehicle: snap.vehicle, ext: pageJpeg(snap.ext), int: pageJpeg(snap.int), name: nm ? nm.toDataURL('image/png') : null, dev: deviceId() });
   const ac = new AbortController();
   const t = setTimeout(() => ac.abort(), 20000);
   try {
@@ -75,8 +77,12 @@ function loadImage(src) {
 export async function paintFromServer(meta) {
   const pages = {};
   // 겉·속 그림을 한꺼번에 받음 (차례로 받으면 느림)
-  await Promise.all(['ext', 'int'].filter((k) => meta[k]).map(async (k) => {
+  await Promise.all(['ext', 'int', 'name'].filter((k) => meta[k]).map(async (k) => {
     const im = await loadImage(`${API}?a=img&id=${meta.id}&k=${k}`);
+    if (k === 'name') { // 이름 그림: 받은 크기 그대로
+      const cv = document.createElement('canvas'); cv.width = im.naturalWidth; cv.height = im.naturalHeight;
+      cv.getContext('2d').drawImage(im, 0, 0); pages.name = cv; return;
+    }
     const cv = newCanvas();
     cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
     pages[k] = cv;

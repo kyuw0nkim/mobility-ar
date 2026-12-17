@@ -32,6 +32,14 @@ check(car.code === 200 && car.json.vehicle === 'truck' && car.json.keepDays === 
 check((await call('POST', '/api/show?a=add', { vehicle: 'ufo', ext: JPG })).code === 400, '모르는 차 종류 → 400');
 check((await call('POST', '/api/show?a=add', { vehicle: 'taxi', ext: 'iVBORw0KGgo=' })).code === 400, 'JPEG 아님 → 400');
 check((await call('POST', '/api/show?a=add', { vehicle: 'taxi' })).code === 400, '사진 없음 → 400');
+{ // 손글씨 이름 그림(PNG)도 같이
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const rn = await call('POST', '/api/show?a=add', { vehicle: 'pbv', ext: JPG, name: PNG, dev: 'tabN' }, '7.7.7.7');
+  const cn = await call('GET', `/api/show?a=car&id=${rn.json.id}`);
+  const im = await call('GET', `/api/show?a=img&id=${rn.json.id}&k=name`);
+  check(rn.code === 200 && cn.json.name === true && im.code === 200 && im.h['content-type'] === 'image/png', '이름 그림(PNG)을 저장하고 돌려줌');
+  check((await call('POST', '/api/show?a=add', { vehicle: 'pbv', ext: JPG, name: 'data:image/png;base64,/9j/xx', dev: 'tabM' }, '7.7.7.8')).code === 400, '이름이 PNG 아님 → 400');
+}
 check((await call('POST', '/api/show?a=add', { vehicle: 'taxi', ext: JPG, dev: 'tabA' }, '9.9.9.9')).code === 200 && (await call('POST', '/api/show?a=add', { vehicle: 'taxi', ext: JPG, dev: 'tabA' }, '9.9.9.9')).code === 429, '같은 기기에서 연달아 → 429');
 check((await call('POST', '/api/show?a=add', { vehicle: 'taxi', ext: JPG, dev: 'tabB' }, '9.9.9.9')).code === 200, '같은 전시장(같은 ip)의 다른 태블릿은 바로 보내도 됨');
 check((await call('POST', '/api/show?a=del', { id: r1.json.id, pin: '1111' })).code === 403, '틀린 암호로 지우기 → 403');
