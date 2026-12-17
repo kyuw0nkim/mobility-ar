@@ -523,6 +523,7 @@ async function enterAR() {
   }
   $('start').hidden = true;
   $('ui').hidden = false;
+  showArIntro();
   if (cfg.pathStale) flash('경로가 없어요. 위치가 맞으면 [경로 기록]으로 만들어 주세요', 5000);
   renderer.setAnimationLoop(onXRFrame);
   setStartButton('starting', 'AR 실행 중');
@@ -551,6 +552,7 @@ function guardFrames(s) {
 window.addEventListener('error', (e) => { if (session) reportError('스크립트', e.error || e.message); });
 window.addEventListener('unhandledrejection', (e) => { if (session) reportError('비동기', e.reason); });
 function onEnd() {
+  $('arIntro').hidden = true;
   renderer.setAnimationLoop(null);
   if (reader) reader.cancel();
   gen++; inflight = null;
@@ -1002,6 +1004,7 @@ function updateHud(t) {
   setClass('cardJudge', 'hot', !!onPath);
   setClass('cardControl', 'hot', controller.state === 'brake');
   setClass('cardControl', 'stop', controller.state === 'stop');
+  if (fuser.ready && !$('arIntro').hidden) $('arIntro').hidden = true; // 내 차가 나타나면 처음 안내는 닫음
   if (now < flashUntil) return;
   let msg, ok = false;
   if (!gate.on) {
@@ -1044,7 +1047,43 @@ function updateHud(t) {
 
 // ---------- 버튼 ----------
 // 관람객: [시작하기] → 도안 스캔 → 미리보기 → [이 차로 달리기]. (시험은 window.__raimSkipScan이면 바로 AR)
-carFlow = createCarFlow({ getAR: () => AR, onRun: () => startAR(), onBack: () => {} });
+carFlow = createCarFlow({ getAR: () => AR, onRun: () => runFromPreview(), onBack: () => {} });
+
+// AR 처음 안내 (관람객만): 화면 아래 작은 안내 문구는 잘 안 읽혀서, 처음에 팝업으로 크게 한 번 보여 줌
+function showArIntro() {
+  if (gate.on) return;
+  const two = mapPairable();
+  $('arIntroTitle').textContent = two ? '검은 네모 표식 2개를 함께 비춰 주세요' : '검은 네모 표식을 비춰 주세요';
+  $('arIntroSub').innerHTML = two ? '도로 가장자리에 붙은 검은 네모 표식 2개가<br>화면에 같이 들어오게 담아요. 알아보면 내 차가 나타나요.'
+    : '도로 가장자리에 붙은 검은 네모 표식을<br>화면에 담아요. 알아보면 내 차가 나타나요.';
+  document.querySelector('.ar-intro-pic').classList.toggle('one', !two);
+  $('arIntro').hidden = false;
+}
+$('btnArIntro').onclick = () => { $('arIntro').hidden = true; };
+
+// 달리기 전 가로로 돌리기: 안드로이드 Chrome은 AR 세션이 열리는 순간의 방향으로 화면을 잠그고 끝날 때까지 안 풂.
+// 도안은 세로로 찍는 게 편하고 달리는 건 가로가 보기 좋아서, 세로면 AR을 켜기 전에 돌려 달라고 한 번 묻는다.
+// AR 세션은 버튼을 누른 순간에만 열 수 있어서 돌린 뒤 [달리기 시작]을 한 번 더 누르게 함.
+// 기기 자동 회전이 꺼져 있을 수 있으니 [세로로 그냥 달리기]도 둔다.
+const portraitMq = window.matchMedia('(orientation: portrait)');
+function syncRotate() {
+  const ready = !portraitMq.matches;
+  $('rotate').classList.toggle('rotate-ready', ready);
+  $('btnRotateGo').disabled = !ready;
+  $('rotateTitle').textContent = ready ? '좋아요! 이제 달려 볼까요?' : '태블릿을 가로로 돌려 주세요';
+}
+function closeRotate() {
+  $('rotate').hidden = true;
+  portraitMq.removeEventListener('change', syncRotate);
+}
+function runFromPreview() {
+  if (!portraitMq.matches) { startAR(); return; }
+  syncRotate();
+  $('rotate').hidden = false;
+  portraitMq.addEventListener('change', syncRotate);
+}
+$('btnRotateGo').onclick = () => { closeRotate(); startAR(); };
+$('btnRotateStay').onclick = () => { closeRotate(); startAR(); };
 $('btnStart').onclick = () => (window.__raimSkipScan ? startAR() : carFlow.open());
 $('btnExit').onclick = () => { if (session) session.end(); };
 $('btnClear').onclick = () => { barTracker.clear(); barricade = null; flash('바리케이드를 해제했어요', 1500); };
