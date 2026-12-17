@@ -1,7 +1,7 @@
 // 차 도안 PDF 고치기: 원본(sheet-src/차도안-원본.pdf) 위에 바뀐 부분만 덮어 그려 ../RAIM-AR-차도안.pdf를 만든다.
 //  - 쪽마다 제목 → '나의 자율주행 자동차 디자인 ① 겉모습' 등으로 통일
 //  - ① 겉모습의 '내 차 이름' 칸 좌우를 줄임 (NAME_BOX)
-//  - ① 옆면의 '차 이름이 들어갈 자리' 칸을 흰 종이로 덮어 지움 (NAME_SLOTS)
+//  - ① 옆면의 '차 이름이 들어갈 자리' 칸을 원본 그림에서 지움 (stripExterior)
 //  - ② 앞모습(PBV '한쪽 끝')을 빼고 뒷모습을 그 자리로 옮김, 지붕 색 고르기를 크게 (INT_BAND·BACK_MOVE·ROOF_PICK)
 //  - ② 실내 칸의 격자무늬 배경과 '사람 1명 크기' 원·글씨를 뺌 (원본 그리기 명령에서 그 부분만 지움)
 // 나머지(표식·차 그림·글씨)는 원본 그대로. 글꼴은 원본과 같은 Noto Sans CJK KR (설치 필요: fonts-noto-cjk)
@@ -38,7 +38,7 @@ function textEdits({ ext, vehicle, n }) {
     if (!lines.length) throw new Error(`${n}쪽: '${e.re}' 줄을 못 찾았어요`);
     for (const { bb: [x0, y0, x1, y1] } of lines) {
       const h = y1 - y0;
-      s += `<rect x="${x0 - 0.5}" y="${y0 - 0.2}" width="${x1 - x0 + 1}" height="${h + 0.4}" fill="${e.bg || '#fff'}"/>`;
+      if (e.bg !== 'none') s += `<rect x="${x0 - 0.5}" y="${y0 - 0.2}" width="${x1 - x0 + 1}" height="${h + 0.4}" fill="${e.bg || '#fff'}"/>`;
       if (e.text) s += `<text x="${e.center ? (x0 + x1) / 2 : x0}" y="${y0 + 0.81 * h}"${e.center ? ' text-anchor="middle"' : ''} font-family='${FONT}' font-weight="${e.weight || 400}" font-size="${(h / 1.45).toFixed(2)}" fill="${e.color}">${esc(e.text)}</text>`;
     }
   }
@@ -67,7 +67,6 @@ function overlay({ sub, ext, slots, vehicle, n }) {
     s += `<text x="${nb.x1 - 4}" y="38.61" text-anchor="end" font-family='${FONT}' font-weight="400" font-size="3" fill="rgb(176,125,0)">여기 쓴 글씨가 차 앞면에 들어가요</text>`;
     s += `<text x="105" y="51.1" text-anchor="middle" font-family='${FONT}' font-weight="700" font-size="5" fill="rgb(232,220,176)">크고 진하게 써요</text>`;
     // 옆면 이름 자리 칸: 점선 두께(0.5mm)까지 흰색으로 덮음 (그 자리는 흰 차체라 그대로 '그리는 곳'이 됨)
-    for (const [x0, y0, x1, y1] of slots) s += `<rect x="${x0 - 0.6}" y="${y0 - 0.6}" width="${x1 - x0 + 1.2}" height="${y1 - y0 + 1.2}" fill="#fff"/>`;
   } else {
     // ② 앞·뒤: 띠를 흰색으로 덮고 → 뒷모습만 왼쪽으로 옮겨 그림 → 오른쪽에 큰 지붕 색 칸
     const [bx0, by0, bx1, by1] = INT_BAND, mv = BACK_MOVE[vehicle], [cx0, cy0, cx1, cy1] = mv.box;
@@ -95,9 +94,23 @@ const GRID_COLOR = '0.901961 0.882353 0.839216 RG 0.850394 w\n';
 const CREAM = '1 0.992157 0.968627 rg'; // 실내 칸 바탕 (연한 크림) → 흰색
 // PBV 실내 칸 아래 '문 (타고 내리는 곳)': 테두리를 끊는 흰 선 + 파란 점선 + 파란 글씨
 const DOOR = /1 1 1 RG [\d.]+ w\nq 1 0 0 1 0 0 cm\n[\d. ]+m [\d. ]+l S Q\n0\.184314 0\.490196 0\.882353 RG [\s\S]*?0\.184314 0\.490196 0\.882353 rg BT\n[\s\S]*?ET\n/;
+// ① 옆면: '차 이름이 들어갈 자리' 칸(주황 점선·안내 글씨)과 '여기에 자유롭게 그려요', 원래 창문 글씨를 원본에서 지움
+// (흰 네모로 덮으면 바퀴 덮개 위쪽이 같이 가려져서). 점선 설정은 남겨 다음 그림이 그대로 그려지게
+const SLOT = /(0\.878431 0\.658824 0 RG(?: 1\.417323 w\n| )\[ 5\.669291 4\.251969\] 0 d\n)q 1 0 0 1 0 0 cm\n[^]*?S Q\n0\.788235 0\.65098 0\.25098 rg BT\n[^]*?ET\n0\.733333 0\.733333 0\.733333 rg BT\n[^]*?ET\n/g;
+const WIN_LABEL = /0\.254902 0\.329412 0\.419608 rg BT\n[^]*?ET\n/g;
+function stripExterior(page, i, doc) {
+  const ref = page.node.Contents();
+  const stream = doc.context.lookup(ref.asArray ? ref.asArray()[0] : ref);
+  let txt = Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1');
+  const ns = (txt.match(SLOT) || []).length, nw = (txt.match(WIN_LABEL) || []).length;
+  if (ns !== 2 || nw !== 2) throw new Error(`${i + 1}쪽: 이름 자리 ${ns}개, 창문 글씨 ${nw}개 (2개씩이어야 해요)`);
+  txt = txt.replace(SLOT, '$1').replace(WIN_LABEL, '');
+  console.log(`${i + 1}쪽: 옆면 이름 자리·안내 글씨·창문 글씨 지움`);
+  page.node.set(PDFName.of('Contents'), doc.context.register(doc.context.flateStream(Buffer.from(txt, 'latin1'))));
+}
 function stripInterior(doc) {
   doc.getPages().forEach((page, i) => {
-    if (PAGES[i].ext) return;
+    if (PAGES[i].ext) return stripExterior(page, i, doc);
     const ref = page.node.Contents();
     const stream = doc.context.lookup(ref.asArray ? ref.asArray()[0] : ref);
     let txt = Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1');
