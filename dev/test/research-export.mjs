@@ -36,15 +36,24 @@ try {
   await post('log', { k: 'show', ev: 'pick', car: added.id });
 
   const out = join(tmpdir(), `research-test-${process.pid}`);
-  const r = spawnSync('node', [new URL('../tools/research-export.mjs', import.meta.url).pathname, '--url', BASE, '--out', out, '--center', '0,0'], { env: { ...process.env, RESEARCH_TOKEN: TOKEN }, encoding: 'utf8' });
-  check(r.status === 0, `내려받기 실행 ${r.stdout.trim()} ${r.stderr.trim()}`);
+  const exp = (...extra) => spawnSync('node', [new URL('../tools/research-export.mjs', import.meta.url).pathname, '--url', BASE, '--out', out, '--center', '0,0', ...extra], { env: { ...process.env, RESEARCH_TOKEN: TOKEN }, encoding: 'utf8' });
+  const r = exp('--prune');
+  check(r.status === 0 && /서버에서 비움: 관람 2줄, 집에서 보기 3줄, 퍼레이드 1줄, 보관한 차 1대/.test(r.stdout), `내려받기 + 서버 비우기\n${r.stdout.trim()} ${r.stderr.trim()}`);
+  const stat = await (await fetch(`${BASE}/api/show?a=rstat`, { headers: { Authorization: `Bearer ${TOKEN}` } })).json();
+  check(stat.cars === 0 && stat.logs.visit === 0 && stat.logs.home === 0, '비운 뒤 서버에 남은 것 없음');
+  // 다음 주: 새 관람 하나 → 다시 받으면 내 폴더에는 지난번 것 + 새 것
+  await post('log', { k: 'visit', sid: 'visitcccc3', dev: 'tabX', at: Date.now(), how: 'scan', own: false, dur: 12, ev: [['end', 12, 'back']], n: {}, sec: {}, pose: [] });
+  const r2 = exp('--prune');
+  check(r2.status === 0 && /visit: 새로 1줄, 모두 3줄/.test(r2.stdout), '두 번째 내려받기: 새로 1줄, 모두 3줄 (지난번 것은 내 폴더에 남아 있음)');
+  const r3 = exp();
+  check(r3.status === 0 && /visit: 새로 0줄, 모두 3줄/.test(r3.stdout), '같은 것을 또 받아도 겹치지 않음');
   const bad = spawnSync('node', [new URL('../tools/research-export.mjs', import.meta.url).pathname, '--url', BASE, '--out', out + '-x'], { env: { ...process.env, RESEARCH_TOKEN: 'wrong-token-wrong-token' }, encoding: 'utf8' });
   check(bad.status !== 0 && /열쇠/.test(bad.stderr), '틀린 열쇠 → 실패');
   const rd = (f) => readFileSync(join(out, f), 'utf8').replace(/^\ufeff/, '').trim().split('\n');
   const parse = (f) => { const [h, ...rows] = rd(f); const cols = h.split(','); return rows.map((l) => Object.fromEntries(l.split(',').map((v, i) => [cols[i], v]))); };
   const visits = parse('visits.csv');
   const A = visits.find((v) => v.sid === 'visitaaaa1'), B = visits.find((v) => v.sid === 'visitbbbb2');
-  check(visits.length === 2 && A && B, '관람 2줄');
+  check(visits.length === 3 && A && B, '관람 3줄 (두 번 나눠 받은 것을 합침)');
   check(A.scan_s === '15.8' && A.ar_s === '33' && A.to_align_s === '1' && A.t_page2 === '15', `단계별 시간 (스캔 ${A.scan_s}초, AR ${A.ar_s}초, 위치 맞춤까지 ${A.to_align_s}초)`);
   check(A.home_opens === '2' && A.home_after_day1 === '1' && A.home_save === '1' && A.show_picks === '1' && A.consent === '1', '집에서 2번(하루 지나 1번), 사진 저장 1, 퍼레이드에서 눌림 1');
   check(+A.stay_n >= 1 && +A.stay_max_s >= 9, `머문 자리 ${A.stay_n}회, 가장 길게 ${A.stay_max_s}초`);
@@ -55,7 +64,7 @@ try {
   check(A.gaze_car_frac === '1', '화면이 늘 차를 비춤 → 1');
   check(B.default_car === '1' && B.pose_n === '0' && B.path_cm === undefined || B.path_cm === '', '기본 차 관람: 동선 없음');
   check(rd('pose.csv').length - 1 === pose.length, `pose.csv ${rd('pose.csv').length - 1}점`);
-  check(rd('stays.csv').length >= 2 && rd('events.csv').length - 1 === 13 + 7, 'stays.csv·events.csv');
+  check(rd('stays.csv').length >= 2 && rd('events.csv').length - 1 === 13 + 7 + 1, 'stays.csv·events.csv');
   check(existsSync(join(out, 'images', `${added.id}-int.jpg`)) && rd('cars.csv')[1].includes('visitaaaa1'), '보관한 도안 사진과 관람 번호');
   // 따라가기 지수: 차와 같은 방향으로 도는 태블릿은 양수
   // 차가 빨라졌다 느려졌다 하며 돌 때 (각도 = t·π/10 + 0.3·sin t)
@@ -69,9 +78,8 @@ try {
     const pr = spawnSync('python3', [new URL('../tools/research-plots.py', import.meta.url).pathname, out], { encoding: 'utf8' });
     check(pr.status === 0 && existsSync(join(out, 'figures', '1_position_heatmap.png')) && existsSync(join(out, 'figures', '5_funnel.png')), `그림 만들기 ${pr.stderr.slice(-300)}`);
   } else console.log('  (python3 matplotlib 없음: 그림은 건너뜀)');
-  const dl = spawnSync('node', [new URL('../tools/research-export.mjs', import.meta.url).pathname, '--url', BASE, '--delete', added.id], { env: { ...process.env, RESEARCH_TOKEN: TOKEN }, encoding: 'utf8' });
-  const left = await (await fetch(`${BASE}/api/show?a=rlist&what=cars`, { headers: { Authorization: `Bearer ${TOKEN}` } })).json();
-  check(dl.status === 0 && left.total === 0, `--delete로 보관한 차 지우기 (${dl.stdout.trim()})`);
+  const dl = exp('--delete', added.id);
+  check(dl.status === 0 && !existsSync(join(out, 'images', `${added.id}-int.jpg`)) && !readFileSync(join(out, 'raw', 'cars.jsonl'), 'utf8').includes(added.id), `--delete: 서버와 내 폴더에서 그 차 지우기 (${dl.stdout.trim()})`);
   if (!process.argv.includes('--keep')) rmSync(out, { recursive: true, force: true }); else console.log('  결과:', out);
 } finally { srv.kill(); }
 console.log(fail ? '실패' : '통과');

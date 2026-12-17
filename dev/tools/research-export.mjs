@@ -1,5 +1,7 @@
 // 연구용 기록 내려받기: 서버의 관람 기록·보관한 도안을 받아 분석용 CSV와 사진으로 저장
-//   RESEARCH_TOKEN=<Vercel에 넣은 열쇠> node tools/research-export.mjs [--url https://mobility-ar.vercel.app] [--out research-data/20261217] [--center x,y] [--no-images]
+//   RESEARCH_TOKEN=<Vercel에 넣은 열쇠> node tools/research-export.mjs [--prune] [--url https://mobility-ar.vercel.app] [--out research-data] [--center x,y] [--no-images]
+//   받은 것은 out 폴더의 raw/*.jsonl 뒤에 덧붙이고(같은 줄은 한 번만), CSV는 지금까지 모은 전체로 다시 만든다.
+//   --prune: 다 저장한 뒤 받은 만큼 서버에서 비움 (무료 저장소 250MB를 퍼레이드와 나눠 쓰므로 정기적으로. README '연구용 기록')
 //   --center: 둘러본 각도·따라가기 지수의 기준점(도로 cm). 없으면 diorama.json 경로의 가운데
 // 보관한 차 지우기 (보호자 요청·보관 기간 끝): --delete <차id>[,<차id>…]  또는  --delete-all (관람 기록은 이름이 없어 그대로 둠)
 // 결과 (out 폴더):
@@ -10,14 +12,13 @@
 //   home.csv · show.csv · cars.csv, images/<차id>-ext.jpg·-int.jpg·-name.png (보관한 차만), raw/*.jsonl (받은 그대로), diorama.json
 // 열 설명: README '연구용 기록'. 그림은 python3 tools/research-plots.py <out>
 // 이 폴더에는 아이 그림이 들어 있으니 연구 계획(IRB)에 적은 곳에만 두기. 저장소에 올리지 않기(.gitignore)
-import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { poseMetrics, poseRows, segments, dioramaCenter } from './research-metrics.mjs';
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; };
 const BASE = (arg('--url', 'https://mobility-ar.vercel.app')).replace(/\/$/, '');
-const stamp = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 16).replace(/[-:T]/g, '');
-const OUT = arg('--out', `research-data/${stamp}`);
+const OUT = arg('--out', 'research-data');
 const TOKEN = process.env.RESEARCH_TOKEN || '';
 const NO_IMAGES = process.argv.includes('--no-images');
 const H = { Authorization: `Bearer ${TOKEN}` };
@@ -85,7 +86,18 @@ async function del() {
   const r = await fetch(`${BASE}/api/show?a=rdel`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(r.status === 403 ? '열쇠가 맞지 않아요 (RESEARCH_TOKEN)' : `지우기 실패: ${j.error || r.status}`);
-  console.log(`보관한 차 ${j.n}대를 지웠어요`);
+  // 내 컴퓨터에 받아 둔 것도 지움 (도안 사진, raw/cars.jsonl의 그 차 줄). 다음 내려받기 때 CSV에서도 빠짐
+  const f = join(OUT, 'raw', 'cars.jsonl');
+  let local = 0;
+  if (existsSync(f)) {
+    const lines = readFileSync(f, 'utf8').split('\n').filter(Boolean);
+    const keep = lines.filter((l) => { const c = JSON.parse(l); return !(all || body.ids.includes(c.id)); });
+    local = lines.length - keep.length;
+    writeFileSync(f, keep.join('\n') + (keep.length ? '\n' : ''));
+  }
+  for (const id of all ? [] : body.ids) for (const k of ['ext-jpg', 'int-jpg', 'name-png']) { const p = join(OUT, 'images', `${id}-${k.replace('-', '.')}`); if (existsSync(p)) rmSync(p); }
+  if (all && existsSync(join(OUT, 'images'))) rmSync(join(OUT, 'images'), { recursive: true, force: true });
+  console.log(`보관한 차를 지웠어요: 서버 ${j.n}대, ${OUT}에서 ${local}대 (cars.csv는 다음 내려받기 때 다시 만들어짐)`);
 }
 
 async function main() {
@@ -93,12 +105,25 @@ async function main() {
   if (process.argv.includes('--delete') || process.argv.includes('--delete-all')) return del();
   mkdirSync(join(OUT, 'raw'), { recursive: true });
   console.log(`${BASE} 에서 받는 중 → ${OUT}`);
-  const [visits, homeParts, show, cars] = [await getAll('visit'), await getAll('home'), await getAll('show'), await getAll('cars')];
+  const st = await (await fetch(`${BASE}/api/show?a=rstat`, { headers: H })).json().catch(() => null);
+  if (st && st.max) console.log(`서버에 쌓인 양: 보관한 차 ${st.cars}/${st.max.cars}대, 관람 기록 ${st.logs.visit}/${st.max.visit}줄, 집에서 보기 ${st.logs.home}줄, 퍼레이드 ${st.logs.show}줄${st.on ? '' : ' (연구 기록 꺼져 있음)'}`);
+  const fresh = { visit: await getAll('visit'), home: await getAll('home'), show: await getAll('show'), cars: await getAll('cars') };
+  // 이미 모아 둔 것 + 새로 받은 것 (같은 줄은 한 번만). 서버를 비워도(--prune) 여기에는 계속 남음
+  const merged = {};
+  for (const [n, list] of Object.entries(fresh)) {
+    const f = join(OUT, 'raw', `${n}.jsonl`);
+    const old = existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean) : [];
+    const seen = new Set(old);
+    const add = list.map((x) => JSON.stringify(x)).filter((l) => !seen.has(l) && seen.add(l));
+    merged[n] = [...old, ...add].map((l) => JSON.parse(l));
+    writeFileSync(f, [...old, ...add].join('\n') + '\n');
+    console.log(`  ${n}: 새로 ${add.length}줄, 모두 ${merged[n].length}줄`);
+  }
+  const { visit: visits, home: homeParts, show, cars } = merged;
   // 집에서 보기: 다른 앱에 다녀오면 같은 hid로 여러 번 옴 → hid마다 마지막 part만 (hid 없는 줄은 그대로)
   const lastPart = new Map();
   for (const h of homeParts) { const k = h.hid || Symbol(); const p = lastPart.get(k); if (!p || (h.part || 0) >= (p.part || 0)) lastPart.set(k, h); }
   const home = [...lastPart.values()];
-  for (const [n, list] of Object.entries({ visit: visits, home: homeParts, show, cars })) writeFileSync(join(OUT, 'raw', `${n}.jsonl`), list.map((x) => JSON.stringify(x)).join('\n') + '\n');
   // 전시 설정(마커 지도·경로·건물): 그림 바탕과 각도 기준
   let diorama = null;
   try { const r = await fetch(`${BASE}/diorama.json`); if (r.ok) diorama = await r.json(); } catch (e) { /* 없으면 동선 평균 */ }
@@ -127,13 +152,26 @@ async function main() {
   writeFileSync(join(OUT, 'home.csv'), csv(home.map((h) => ({ ...h, time_kst: kst(h.ts), save: (h.n || {}).save || 0, inside: (h.n || {}).inside || 0, rotate: (h.n || {}).rotate || 0 })), ['hid', 'car', 'time_kst', 'days', 'dur', 'part', 'gone', 'rotate', 'inside', 'save']));
   writeFileSync(join(OUT, 'show.csv'), csv(show.map((s) => ({ ...s, time_kst: kst(s.ts) })), ['time_kst', 'ev', 'car']));
   writeFileSync(join(OUT, 'cars.csv'), csv(cars.map((c) => ({ ...c, made_kst: kst(c.t) })), ['id', 'sid', 'vehicle', 'made_kst', 'ext', 'int', 'name', 'consent']));
-  if (!NO_IMAGES && cars.length) {
+  const savedCars = []; // 사진을 모두 저장한 차 (--prune은 이 차들만 서버에서 지움)
+  if (!NO_IMAGES && fresh.cars.length) {
     mkdirSync(join(OUT, 'images'), { recursive: true });
-    for (const c of cars) for (const k of ['ext', 'int', 'name']) {
-      if (!c[k]) continue;
-      const r = await fetch(`${BASE}/api/show?a=rimg&id=${c.id}&k=${k}`, { headers: H });
-      if (r.ok) writeFileSync(join(OUT, 'images', `${c.id}-${k}.${k === 'name' ? 'png' : 'jpg'}`), Buffer.from(await r.arrayBuffer()));
+    for (const c of fresh.cars) {
+      let all = true;
+      for (const k of ['ext', 'int', 'name']) {
+        if (!c[k]) continue;
+        const f = join(OUT, 'images', `${c.id}-${k}.${k === 'name' ? 'png' : 'jpg'}`);
+        if (existsSync(f)) continue;
+        const r = await fetch(`${BASE}/api/show?a=rimg&id=${c.id}&k=${k}`, { headers: H });
+        if (r.ok) writeFileSync(f, Buffer.from(await r.arrayBuffer())); else all = false;
+      }
+      if (all) savedCars.push(c.id);
     }
+  }
+  if (process.argv.includes('--prune')) {
+    const body = { logs: { visit: fresh.visit.length, home: fresh.home.length, show: fresh.show.length }, cars: savedCars };
+    const r = await fetch(`${BASE}/api/show?a=rprune`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(`서버 비우기 실패: HTTP ${r.status} (받은 것은 ${OUT}에 저장됨)`);
+    console.log(`서버에서 비움: 관람 ${body.logs.visit}줄, 집에서 보기 ${body.logs.home}줄, 퍼레이드 ${body.logs.show}줄, 보관한 차 ${savedCars.length}대${NO_IMAGES ? ' (--no-images라 차는 안 지움)' : ''}`);
   }
   console.log(`관람 ${visits.length}번 (동선 ${poseOut.length}점), 집에서 보기 ${home.length}번, 퍼레이드 ${show.length}번, 보관한 차 ${cars.length}대`);
 }

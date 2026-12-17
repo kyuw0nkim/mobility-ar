@@ -103,6 +103,36 @@ check(c.code === 200 && (await call('GET', '/api/show?a=list')).json.cars.length
   await shortTok(Object.assign(Readable.from([]), { method: 'GET', url: '/api/show?a=rlist&what=visit', headers: { authorization: 'Bearer short' } }), res2);
   check(res2.statusCode === 403, '열쇠가 16자보다 짧으면 아예 안 열림');
 }
+// 무료 저장소를 지키는 상한·쌓인 양·내려받은 만큼 비우기
+{
+  const TOKEN = 'research-token-0123456789';
+  const r3 = memoryRedis();
+  const api3 = makeHandler(() => r3, { research: () => true, token: () => TOKEN, maxCars: () => 2, maxLogs: (k) => (k === 'visit' ? 3 : 100) });
+  let n3 = 0;
+  const call3 = async (method, url, body, auth) => {
+    const req = Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []);
+    Object.assign(req, { method, url, headers: { 'x-forwarded-for': `10.3.0.${++n3}`, ...(auth ? { authorization: `Bearer ${TOKEN}` } : {}) }, socket: {} });
+    const res = { statusCode: 200, h: {}, setHeader(k, v) { this.h[k.toLowerCase()] = v; }, end(b) { this.body = b; } };
+    await api3(req, res);
+    return { code: res.statusCode, json: JSON.parse(res.body) };
+  };
+  const adds = [];
+  for (let i = 0; i < 3; i++) adds.push((await call3('POST', '/api/show?a=add', { vehicle: 'taxi', ext: JPG, consent: true, dev: `c${i}` })).json);
+  check(adds[0].archived && adds[1].archived && !adds[2].archived && adds[2].archiveFull && adds[2].id, '보관함 상한(2대): 3번째는 퍼레이드에만 올라가고 보관 안 함');
+  const logs = [];
+  for (let i = 0; i < 4; i++) logs.push((await call3('POST', '/api/show?a=log', { k: 'visit', i })).json);
+  check(logs.slice(0, 3).every((x) => x.ok) && logs[3].full === true, '관람 기록 상한(3줄): 4번째는 받지 않음');
+  const st = (await call3('GET', '/api/show?a=rstat', null, true)).json;
+  check(st.cars === 2 && st.logs.visit === 3 && st.max.cars === 2 && st.max.visit === 3, `쌓인 양 rstat (차 ${st.cars}/${st.max.cars}, 관람 ${st.logs.visit}/${st.max.visit})`);
+  check((await call3('GET', '/api/show?a=rstat')).code === 403 && (await call3('POST', '/api/show?a=rprune', { logs: { visit: 2 } })).code === 403, '열쇠 없이 rstat·rprune → 403');
+  await call3('POST', '/api/show?a=log', { k: 'visit', i: 9 }); // 꽉 차서 버려짐
+  const pr = await call3('POST', '/api/show?a=rprune', { logs: { visit: 2 }, cars: [adds[0].id] }, true);
+  const left = (await call3('GET', '/api/show?a=rlist&what=visit', null, true)).json;
+  const st2 = (await call3('GET', '/api/show?a=rstat', null, true)).json;
+  check(pr.json.ok && left.items.length === 1 && left.items[0].i === 2 && st2.cars === 1, '내려받은 앞쪽 2줄과 그 차만 비움 (뒤 줄은 남음)');
+  check((await call3('POST', '/api/show?a=log', { k: 'visit', i: 10 })).json.ok === true && (await call3('POST', '/api/show?a=add', { vehicle: 'pbv', ext: JPG, consent: true, dev: 'c9' })).json.archived === true, '비운 뒤 다시 모음');
+  check((await call3('POST', '/api/show?a=rprune', { logs: { visit: -1 } }, true)).code === 400 && (await call3('POST', '/api/show?a=rprune', { cars: ['../x'] }, true)).code === 400, '이상한 rprune → 400');
+}
 const none = makeHandler(() => null);
 const res = { setHeader() {}, end(b) { this.b = b; } };
 await none(Object.assign(Readable.from([]), { method: 'GET', url: '/api/show?a=list', headers: {} }), res);

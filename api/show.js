@@ -20,6 +20,10 @@
 //  GET  ?a=rlist&what=visit|home|show|cars&start=0&n=500   기록 또는 보관한 차 목록 (오래된 것부터)
 //  GET  ?a=rimg&id=&k=ext|int|name                         보관한 도안 사진
 //  POST ?a=rdel {ids: [...]} 또는 {all: true}              보관한 차 지우기 (보호자 요청·보관 기간 끝)
+//  GET  ?a=rstat                                           쌓인 양과 상한
+//  POST ?a=rprune {logs: {visit: n, home: n, show: n}, cars: [...]}  내려받은 만큼 서버에서 비우기 (앞에서 n줄, 그 차들)
+// 무료 저장소(250MB)를 퍼레이드와 나눠 쓰므로 상한을 둠: 넘으면 더 모으지 않고(퍼레이드는 그대로) 내려받기 --prune으로 비우면 다시 모음.
+//  RESEARCH_MAX_CARS (기본 300대, 한 대 약 0.3MB → 약 90MB), RESEARCH_MAX_VISITS (기본 3000줄, 한 줄 약 15KB → 약 45MB)
 'use strict';
 
 const KEEP_DAYS = 7;
@@ -33,6 +37,8 @@ const LOG_KINDS = ['visit', 'home', 'show'];
 const MAX_LOG = 200 * 1024; // 기록 한 줄 (태블릿 동선 20분이 약 100KB)
 const LOG_PER_MIN = 120; // 같은 곳에서 1분에 보낼 수 있는 기록 수 (장난 막기)
 const SID_RE = /^[a-z0-9]{6,16}$/;
+const LOG_MAX = { visit: 3000, home: 20000, show: 20000 }; // 줄 수 상한 (visit은 RESEARCH_MAX_VISITS로 바꿈)
+const ARCH_MAX = 300; // 보관함 차 수 상한 (RESEARCH_MAX_CARS)
 
 function makeId() {
   const a = 'abcdefghijkmnpqrstuvwxyz23456789';
@@ -104,6 +110,8 @@ function makeHandler(getRedis = upstash, {
   pin = () => process.env.SHOW_ADMIN_PIN || '4300',
   research = () => process.env.RESEARCH_KEEP === '1',
   token = () => process.env.RESEARCH_TOKEN || '',
+  maxCars = () => +process.env.RESEARCH_MAX_CARS || ARCH_MAX,
+  maxLogs = (k) => (k === 'visit' && +process.env.RESEARCH_MAX_VISITS) || LOG_MAX[k],
 } = {}) {
   // 연구용 열쇠: 16자 이상이 설정돼 있고 머리글이 같을 때만
   const tokenOk = (req) => {
@@ -127,6 +135,10 @@ function makeHandler(getRedis = upstash, {
     // 연구용 읽기 (열쇠 필요, 캐시 안 함)
     const researchGet = async (a, q) => {
       if (!tokenOk(req)) return send(403, { error: 'token' });
+      if (a === 'rstat') {
+        const [cars, visit, home, show] = await redis([['LLEN', 'rarch:list'], ...LOG_KINDS.map((k) => ['LLEN', `rlog:${k}`])]);
+        return send(200, { on: research(), cars, logs: { visit, home, show }, max: { cars: maxCars(), visit: maxLogs('visit'), home: maxLogs('home'), show: maxLogs('show') } });
+      }
       if (a === 'rimg') {
         const id = q.get('id') || '', k = q.get('k');
         if (!ID_RE.test(id) || !['ext', 'int', 'name'].includes(k)) return send(400, { error: 'bad' });
@@ -166,7 +178,7 @@ function makeHandler(getRedis = upstash, {
           // 여러 모니터가 같이 물어도 저장소에는 2초에 한 번만 (Vercel CDN)
           return send(200, { ver: +ver || 0, cars, keepDays: KEEP_DAYS, research: research() }, 'public, max-age=0, s-maxage=2');
         }
-        if (a === 'rlist' || a === 'rimg') return await researchGet(a, q);
+        if (a === 'rlist' || a === 'rimg' || a === 'rstat') return await researchGet(a, q);
         const id = q.get('id') || '';
         if (!ID_RE.test(id)) return send(400, { error: 'bad-id' });
         if (a === 'car') {
@@ -210,7 +222,8 @@ function makeHandler(getRedis = upstash, {
         if (name) cmds.push(['SET', `car:${id}:name`, name, 'EX', KEEP_S]);
         cmds.push(['LPUSH', 'cars:recent', id], ['LTRIM', 'cars:recent', 0, LIST_N - 1], ['INCR', 'cars:ver']);
         // 연구용 보관함: 연구 기록이 켜져 있고 보호자가 동의한 차만, 만료 없이 (퍼레이드·QR은 위의 7일짜리만 읽음)
-        const archived = research() && body.consent === true;
+        let archived = research() && body.consent === true, full = false;
+        if (archived) { const [n] = await redis([['LLEN', 'rarch:list']]); if (n >= maxCars()) { archived = false; full = true; } } // 보관함이 차면 퍼레이드에만
         if (archived) {
           cmds.push(['SET', `rarch:${id}`, JSON.stringify({ ...meta, ...(sid ? { sid } : {}), consent: true })]);
           if (ext) cmds.push(['SET', `rarch:${id}:ext`, ext]);
@@ -219,7 +232,7 @@ function makeHandler(getRedis = upstash, {
           cmds.push(['RPUSH', 'rarch:list', id]);
         }
         await redis(cmds);
-        return send(200, { id, keepDays: KEEP_DAYS, ...(archived ? { archived: true } : {}) });
+        return send(200, { id, keepDays: KEEP_DAYS, ...(archived ? { archived: true } : {}), ...(full ? { archiveFull: true } : {}) });
       }
       if (a === 'log') {
         // 연구 기록이 꺼져 있으면 받기만 하고 버림 (태블릿이 예전 설정으로 보내도 오류 없이)
@@ -229,9 +242,22 @@ function makeHandler(getRedis = upstash, {
         if (line.length > MAX_LOG) return send(413, { error: 'too-big' });
         const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
         const rk = `rl:log:${ip}`; // 1분 동안 몇 번 보냈나 (ip는 1분 뒤 사라지는 이 키에만, 기록에는 안 남김)
-        const [, n] = await redis([['SET', rk, '0', 'EX', 60, 'NX'], ['INCR', rk]]);
+        const [, n, len] = await redis([['SET', rk, '0', 'EX', 60, 'NX'], ['INCR', rk], ['LLEN', `rlog:${body.k}`]]);
         if (n > LOG_PER_MIN) return send(429, { error: 'too-fast' });
+        if (len >= maxLogs(body.k)) return send(200, { ok: false, full: true }); // 상한: 내려받기 --prune으로 비울 때까지 멈춤
         await redis([['RPUSH', `rlog:${body.k}`, line]]);
+        return send(200, { ok: true });
+      }
+      if (a === 'rprune') {
+        if (!tokenOk(req)) return send(403, { error: 'token' });
+        const logs = body.logs || {}, cars = Array.isArray(body.cars) ? body.cars : [];
+        if (!cars.every((x) => ID_RE.test(x)) || !Object.entries(logs).every(([k, n]) => LOG_KINDS.includes(k) && Number.isInteger(n) && n >= 0)) return send(400, { error: 'bad' });
+        // 내려받은 앞쪽 n줄만 지움 (그사이 뒤에 붙은 새 줄은 남음)
+        const cmds = Object.entries(logs).filter(([, n]) => n > 0).map(([k, n]) => ['LTRIM', `rlog:${k}`, n, -1]);
+        for (const id of cars) cmds.push(['LREM', 'rarch:list', 0, id]);
+        const keys = cars.flatMap((id) => [`rarch:${id}`, `rarch:${id}:ext`, `rarch:${id}:int`, `rarch:${id}:name`]);
+        if (keys.length) cmds.push(['DEL', ...keys]);
+        if (cmds.length) await redis(cmds);
         return send(200, { ok: true });
       }
       if (a === 'rdel') {
