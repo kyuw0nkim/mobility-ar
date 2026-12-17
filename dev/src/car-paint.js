@@ -177,20 +177,16 @@ function toOriginalLayout(ic, t) {
   const im = ic.getImageData(x0 + sx, y0, x1 - x0, y1 - y0);
   ic.putImageData(im, x0, y0);
 }
-// 앞면: 원본 앞모습 그림을 깔고, 창문 아래 흰 면(범퍼 위)을 차체 흰색으로 비운 뒤 내 차 이름을 가운데에
-function paintFront(ic, t, art, name) {
+// 앞면: 원본 앞모습 그림을 깔고, (셔틀형·화물형) 창문 아래 흰 면을 비움 — 내 차 이름은 3D에서 따로 붙임(car-model.js nameDecal)
+function paintFront(ic, t, art) {
   const v = t.int.views[0], F = v.bbox;
   ic.drawImage(art, t.int.frontArt[0] * K, t.int.frontArt[1] * K, art.naturalWidth, art.naturalHeight);
+  if (t.ext.sides[0].sensor) return; // 택시: 이름은 보닛에, 앞면 그림은 그대로
   const top = Math.max(F[1], ...v.roof.map((q) => q[3]), ...v.window.map((q) => q[3])) + 1.2;
   const bot = Math.min(F[3], ...v.lower.map((q) => q[1])) - 1.2;
   const x0 = F[0] + 2.2, x1 = F[2] - 2.2;
   ic.fillStyle = '#fff';
   ic.fillRect(x0 * K, top * K, (x1 - x0) * K, (bot - top) * K);
-  if (!name) return;
-  const sw = (x1 - x0 - 2) * K, sh = (bot - top - 1.5) * K;
-  const k = Math.min(sw / name.width, sh / name.height);
-  const w = name.width * k, h = name.height * k;
-  ic.drawImage(name, ((x0 + x1) / 2) * K - w / 2, ((top + bot) / 2) * K - h / 2, w, h);
 }
 
 // vehicle: 'pbv' | 'taxi' | 'truck'. pages: { ext: 펴진 캔버스|null, int: 캔버스|null } (없으면 빈 도안)
@@ -242,7 +238,7 @@ export async function paintCar(vehicle, pages = {}) {
   const int = copyCanvas(intSrc), ic = int.getContext('2d');
   const intMat = matCanvas(), im2 = intMat.getContext('2d');
   if (!oldInt) toOriginalLayout(ic, t);
-  paintFront(ic, t, await loadFront(vehicle), name); // 예전 도안의 앞모습 그림도 덮음 (앞면은 이름 자리)
+  paintFront(ic, t, await loadFront(vehicle)); // 예전 도안의 앞모습 그림도 덮음 (앞면은 이름 자리)
   for (const h of t.int.hints || []) eraseHint(ic, h);
   for (const v of t.int.views) {
     ic.save();

@@ -1,5 +1,5 @@
 // 나만의 차: 도안 두 장 스캔 → 미리보기 → AR 주행 → 가까이 가면 지붕 열림 (가짜 ARCore, 전시 디오라마)
-//  1) 실제 도안 PDF(로보택시 ①·②)를 그림으로 바꿔 아이가 꾸민 것처럼 칠하고(옆면 빨강, 실내 파랑, 이름 쓰기, 분홍 지붕 ✓),
+//  1) 실제 도안 PDF(택시 ①·②)를 그림으로 바꿔 아이가 꾸민 것처럼 칠하고(옆면 빨강, 실내 파랑, 이름 쓰기, 분홍 지붕 ✓),
 //     비스듬히·누런 조명으로 찍은 사진을 만든다
 //  2) 앱이 두 장을 찾아 펴고: 차 종류, 고른 지붕 색, 이름, 칠한 색, 창문(유리색)을 확인
 //  3) 미리보기(3D, 안쪽 보기) → [이 차로 달리기] → AR에서 차가 달림 → 지붕 열리는 거리 안/밖에서 열림/닫힘
@@ -92,7 +92,7 @@ const first = await page.evaluate(() => ({
   titlePx: parseFloat(getComputedStyle(document.getElementById('scanGuide')).fontSize),
   photo: !!document.getElementById('scanPhoto') || !!document.getElementById('scanFile'),
 }));
-ok(first.steps.join(' > ') === 'current:겉모습 > todo:앞뒤와 실내 > todo:나만의 차 확인', `진행 단계: ${first.steps.join(' > ')}`);
+ok(first.steps.join(' > ') === 'current:겉모습 > todo:뒷모습과 실내 > todo:나만의 차 확인', `진행 단계: ${first.steps.join(' > ')}`);
 ok(first.title === '도안 한 장을 비춰 주세요' && first.titlePx >= 24, `큰 안내 '${first.title}' (${first.titlePx}px)`);
 ok(!first.photo, '사진 고르기 없음');
 await page.screenshot({ path: `${out}/car-2a-scan-first.png` });
@@ -102,22 +102,22 @@ const scanPhoto = (b64) => page.evaluate(async (b64) => {
   const ctx = cv.getContext('2d'); ctx.drawImage(bmp, 0, 0);
   return window.__raimAR.carFlow().scanImageData(ctx.getImageData(0, 0, cv.width, cv.height));
 }, b64);
-// 다른 차(배송 트럭) 한 장을 먼저 → 로보택시를 찍으면 로보택시로 새로 시작
+// 다른 차(트럭) 한 장을 먼저 → 택시를 찍으면 택시로 새로 시작
 let r = await scanPhoto(photoTruck);
-ok(r.ok && r.vehicle === 'truck' && r.page === 'ext', `배송 트럭 ① 찾음 (표식 ${r.found})`);
+ok(r.ok && r.vehicle === 'truck' && r.page === 'ext', `트럭 ① 찾음 (표식 ${r.found})`);
 r = await scanPhoto(photoInt);
-ok(r.ok && r.vehicle === 'taxi' && r.page === 'int', `로보택시 ② 찾음 (표식 ${r.found}, 귀퉁이 오차 ${r.err && r.err.toFixed(2)}px) → 로보택시로 새로 시작`);
+ok(r.ok && r.vehicle === 'taxi' && r.page === 'int', `택시 ② 찾음 (표식 ${r.found}, 귀퉁이 오차 ${r.err && r.err.toFixed(2)}px) → 택시로 새로 시작`);
 const steps = await page.evaluate(() => [...document.querySelectorAll('#scanSteps .st')].map((li) => li.className.replace('st ', '')).join(' > '));
 const chip = await page.textContent('#scanChip');
-ok(steps === 'current > done > todo' && chip === '로보택시 도안', `진행 표시: ${steps} · ${chip}`);
+ok(steps === 'current > done > todo' && chip === '택시 (승용형) 도안', `진행 표시: ${steps} · ${chip}`);
 ok(/① 겉모습 장을 비춰/.test(await page.textContent('#scanGuide')), `안내: ${await page.textContent('#scanGuide')}`);
 await page.screenshot({ path: `${out}/car-2-scan.png` });
 r = await scanPhoto(photoExt);
-ok(r.ok && r.vehicle === 'taxi' && r.page === 'ext', `로보택시 ① 찾음 (표식 ${r.found}, 귀퉁이 오차 ${r.err && r.err.toFixed(2)}px)`);
+ok(r.ok && r.vehicle === 'taxi' && r.page === 'ext', `택시 ① 찾음 (표식 ${r.found}, 귀퉁이 오차 ${r.err && r.err.toFixed(2)}px)`);
 await page.waitForFunction(() => !document.getElementById('preview').hidden, null, { timeout: 15000 });
 
 console.log('[칠한 그림 → 차 그림]');
-const info = await page.evaluate(({ R0, L0, I, FV }) => {
+const info = await page.evaluate(({ R0, L0, I }) => {
   const p = window.__raimAR.carFlow().painted;
   const at = (cv, x, y) => { const d = cv.getContext('2d').getImageData(Math.round(x * 4) - 2, Math.round(y * 4) - 2, 5, 5).data; const s = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) for (let j = 0; j < 3; j++) s[j] += d[i + j]; return s.map((v) => Math.round(v / 25)); };
   const red = [R0, L0].map((s) => at(p.ext, (s.bbox[0] + s.bbox[2]) / 2 + 30, s.window[0][3] + 13));
@@ -126,20 +126,20 @@ const info = await page.evaluate(({ R0, L0, I, FV }) => {
   const blue = at(p.int, I[0] + 65, I[1] + 35);
   // 이름 자리: 앞면(앞모습 창문 아래 흰 면)에 어두운 글씨 점이 있나, 옆면 이름 자리에는 없나
   const darkIn = (cv, sl) => { const d = cv.getContext('2d').getImageData(sl[0] * 4, sl[1] * 4, (sl[2] - sl[0]) * 4, (sl[3] - sl[1]) * 4).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 250) n++; return n; };
-  const F = FV.bbox, fs = [F[0] + 2, FV.window[0][3] + 1, F[2] - 2, FV.lower[0][1] - 1];
-  const dark = darkIn(p.int, fs), sideDark = darkIn(p.ext, R0.nameSlot);
+  const nc = p.nameCanvas;
+  const dark = nc ? darkIn(nc, [0, 0, nc.width / 4, nc.height / 4]) : 0, sideDark = darkIn(p.ext, R0.nameSlot);
   return { vehicle: p.vehicle, roofColor: p.roof, roofPicked: p.roofPicked, name: p.name, red, glass, roof, blue, nameDark: dark, sideDark };
-}, { R0, L0, I: T.int.interior, FV: T.int.views[0] });
+}, { R0, L0, I: T.int.interior });
 ok(info.vehicle === 'taxi', `차 종류 ${info.vehicle}`);
 ok(info.roofPicked && info.roofColor === '#ff9fb2', `✓한 지붕 색 ${info.roofColor} (분홍)`);
-ok(info.name && info.nameDark > 200, `이름 글씨를 앞면(범퍼 위)에 넣음 (어두운 점 ${info.nameDark})`);
+ok(info.name && info.nameDark > 200, `이름 글씨 그림이 따로 있음 (어두운 점 ${info.nameDark}, 3D 앞면에 붙임)`);
 ok(info.sideDark < 400, `옆면 이름 자리에는 이름 없음 (어두운 점 ${info.sideDark})`);
 const near = (a, b, t) => Math.hypot(...a.map((v, i) => v - b[i])) < t;
 info.red.forEach((c, i) => ok(near(c, RED, 95), `${i ? '왼쪽' : '오른쪽'} 옆면 빨강 칠 → rgb(${c})`));
 ok(info.glass[2] > info.glass[0] + 15 && info.glass[2] > 190, `창문 → 연한 하늘색 유리 rgb(${info.glass})`);
 ok(near(info.roof, [255, 159, 178], 10), `지붕 색 조각 rgb(${info.roof})`);
 ok(near(info.blue, BLUE, 95), `실내 파랑 칠 → rgb(${info.blue})`);
-ok(/로보택시/.test(await page.textContent('#previewTitle')), `미리보기 제목: ${await page.textContent('#previewTitle')}`);
+ok(/택시 \(승용형\)/.test(await page.textContent('#previewTitle')), `미리보기 제목: ${await page.textContent('#previewTitle')}`);
 const pvSteps = await page.evaluate(() => [...document.querySelectorAll('#previewSteps .st')].map((li) => li.className.replace('st ', '')).join(' > '));
 ok(pvSteps === 'done > done > current', `미리보기 진행 단계: ${pvSteps}`);
 await page.waitForTimeout(1500);
@@ -162,7 +162,7 @@ const s0 = s.s;
 await page.waitForTimeout(2500);
 s = await st();
 ok(s.s > s0 + 1, `차가 달림 (${(s.s - s0).toFixed(1)}cm)`);
-ok(await page.evaluate(() => window.__raimAR.carVehicle()) === 'taxi', '스캔한 로보택시로 달림');
+ok(await page.evaluate(() => window.__raimAR.carVehicle()) === 'taxi', '스캔한 택시로 달림');
 let pk = await page.evaluate(() => window.__raimAR.peek());
 ok(pk.dist > 0 && pk.far > pk.near, `카메라–차 거리 ${pk.dist && pk.dist.toFixed(2)}m · 지붕 열림 ${pk.near.toFixed(2)}~${pk.far.toFixed(2)}m · 지금 ${pk.open.toFixed(2)}`);
 // 지붕 열리는 거리를 크게(5~6m) → 지금 거리에서 열림, 아주 작게 → 닫힘 (설정 car.peekNear·peekFar)
@@ -180,7 +180,7 @@ await page.click('#btnExit');
 await page.waitForFunction(() => !document.getElementById('start').hidden);
 ok(!(await page.evaluate(() => window.__raimAR.carFlow().painted)), '끝내면 스캔한 도안을 비움');
 await page.waitForTimeout(500);
-ok(await page.evaluate(() => window.__raimAR.carVehicle()) === 'taxi', '기본 차(빈 로보택시)로 돌아감');
+ok(await page.evaluate(() => window.__raimAR.carVehicle()) === 'taxi', '기본 차(빈 택시)로 돌아감');
 ok(errs.length === 0, `페이지 오류 없음 ${errs.slice(0, 3).join(' | ')}`);
 await browser.close();
 console.log(fails ? `실패 ${fails}개` : '모두 통과');

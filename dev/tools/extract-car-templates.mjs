@@ -12,7 +12,7 @@ import { readFileSync, writeFileSync, mkdtempSync, copyFileSync } from 'node:fs'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { NAME_BOX, BACK_MOVE, ROOF_PICK } from './car-sheet-edits.mjs';
+import { NAME_BOX, BACK_MOVE, ROOF_PICK, VEHICLE_NAMES } from './car-sheet-edits.mjs';
 const PDF = process.argv[2] || 'sheet-src/차도안-원본.pdf';
 const PRINT_PDF = process.argv[3] || '../RAIM-AR-차도안.pdf';
 const tmp = mkdtempSync(join(tmpdir(), 'cartpl-'));
@@ -26,9 +26,9 @@ const PAGES = [
   { vehicle: 'truck', page: 'ext', base: 224 }, { vehicle: 'truck', page: 'int', base: 228 },
 ];
 const VEHICLES = {
-  pbv: { name: 'PBV', both: true, roof: '#2a3444' }, // 앞뒤 구분 없음
-  taxi: { name: '로보택시', both: false, roof: '#f5b700' },
-  truck: { name: '배송 트럭', both: false, roof: '#3aa655' },
+  pbv: { name: VEHICLE_NAMES.pbv, both: true, roof: '#2a3444' }, // 앞뒤 구분 없음
+  taxi: { name: VEHICLE_NAMES.taxi, both: false, roof: '#f5b700' },
+  truck: { name: VEHICLE_NAMES.truck, both: false, roof: '#3aa655' },
 };
 
 const col = (s) => {

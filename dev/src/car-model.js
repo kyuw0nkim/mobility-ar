@@ -1,7 +1,7 @@
 // 나만의 차 3D: 도안의 옆모습 실루엣을 차 폭만큼 밀어 낸(압출) 몸체에 색칠한 도안을 입힌다.
 //  - 옆면 = ① 겉모습의 오른쪽/왼쪽 그림, 앞·뒤 면 = ② 앞모습/뒷모습, 지붕·보닛 등 윗면 = 옆 그림 가장자리 색(지붕 띠는 고른 지붕 색)
 //  - 창문 아래 높이(벨트 선)에서 위·아래를 나눠, 위(뚜껑)는 setOpen(t)로 서서히 사라지고 안쪽 바닥에 ② 실내 그림이 보인다
-//  - 바퀴·로보택시 센서는 따로 붙인 3D
+//  - 바퀴·택시(승용형) 센서는 따로 붙인 3D
 // 좌표: x 앞, y 왼쪽, z 위 (scene.js makeCar와 같음). 바퀴 아래가 z = 0, 차 길이 가운데가 x = 0
 import * as THREE from 'three';
 import { CAR_TEMPLATES, PAPER } from './car-templates.js';
@@ -139,6 +139,58 @@ function bodyGeometry(fr) {
   return out;
 }
 
+// 실루엣과 수평선 z / 수직선 x가 만나는 자리들
+function silCross(fr, axis, v) {
+  const P = fr.R.silhouette.map(([X, Y]) => fr.toCar(X, Y)), out = [];
+  const a = axis === 'z' ? 1 : 0, b = 1 - a;
+  for (let i = 0; i < P.length; i++) {
+    const p = P[i], q = P[(i + 1) % P.length];
+    if ((p[a] - v) * (q[a] - v) > 0 || p[a] === q[a]) continue;
+    out.push(p[b] + ((v - p[a]) / (q[a] - p[a])) * (q[b] - p[b]));
+  }
+  return out;
+}
+// 내 차 이름 붙이기 (손글씨 그림, 투명 PNG):
+//  - 택시(승용형): 앞 보닛(앞유리와 코끝 사이의 큰 면) 위에, 차 앞에서 읽히게
+//  - 셔틀형·화물형: 앞면(곧게 선 부분, 벨트 선 아래) 가운데
+function nameDecal(fr, nameCanvas, Mat) {
+  const tex = canvasTexture(nameCanvas);
+  const a = nameCanvas.width / nameCanvas.height, { L, W } = fr;
+  const mat = new Mat({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const g = new THREE.BufferGeometry();
+  let quad; // 왼아래·오른아래·오른위·왼위 (글씨 기준)
+  if (fr.R.sensor) { // 택시: 보닛
+    const top = (x) => Math.max(...silCross(fr, 'x', x));
+    const xs = []; for (let x = fr.xmax - 0.02 * L; x > 0; x -= 0.005 * L) xs.push(x);
+    const xNose = xs.find((x) => top(x) < fr.zBelt) ?? fr.xmax; // 코끝 쪽에서 처음 벨트 아래인 자리
+    const xGlass = xs.filter((x) => top(x) < fr.zBelt).at(-1) ?? 0; // 앞유리 아래 끝
+    const x1 = xNose - 0.05 * L, x0 = xGlass + 0.03 * L; // 보닛 (앞·뒤 조금 띄움)
+    const z1 = top(x1), z0 = top(x0), len = Math.hypot(x1 - x0, z1 - z0);
+    let w = 0.78 * W, h = w / a;
+    if (h > 0.8 * len) { h = 0.8 * len; w = h * a; }
+    const f = (len - h) / 2 / len, gg = (len - (len - h) / 2) / len; // 보닛 가운데에
+    const P = (t, y) => { const x = x1 + (x0 - x1) * t, z = z1 + (z0 - z1) * t; return [x, y, z + 0.004 * L]; };
+    quad = [P(f, -w / 2), P(f, w / 2), P(gg, w / 2), P(gg, -w / 2)];
+  } else { // 앞면
+    const fx = (z) => Math.max(...silCross(fr, 'z', z));
+    const zs = []; for (let z = fr.zBot + 0.04 * fr.H; z < fr.zBelt; z += 0.01 * fr.H) zs.push(z);
+    const xm = Math.max(...zs.map(fx)), flat = zs.filter((z) => fx(z) > xm - 0.012 * L);
+    const za = Math.min(...flat), zb = Math.max(...flat), x = xm + 0.004 * L;
+    let w = 0.7 * W, h = w / a;
+    if (h > 0.8 * (zb - za)) { h = 0.8 * (zb - za); w = h * a; }
+    const zc = (za + zb) / 2;
+    quad = [[x, -w / 2, zc - h / 2], [x, w / 2, zc - h / 2], [x, w / 2, zc + h / 2], [x, -w / 2, zc + h / 2]];
+  }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(quad.flat(), 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, mat);
+  m.renderOrder = 3;
+  m.name = 'carName';
+  return m;
+}
+
 // 실루엣에서 높이 z일 때 가장 뒤(x 최소) 자리 (브레이크등 위치)
 function backXAt(fr, z) {
   const P = fr.R.silhouette.map(([X, Y]) => fr.toCar(X, Y));
@@ -206,7 +258,7 @@ export function makeDrawnCar(dims, painted, { lite = false, envMap = null } = {}
       g.add(w, h);
     }
   }
-  // 로보택시 지붕 센서 (뚜껑과 같이 사라짐)
+  // 택시(승용형) 지붕 센서 (뚜껑과 같이 사라짐)
   const sensorMat = new Mat({ color: 0x2a3444, transparent: false, ...extra });
   if (fr.R.sensor) {
     const [x0, z1] = fr.toCar(fr.R.sensor[0], fr.R.sensor[1]), [x1, z0] = fr.toCar(fr.R.sensor[2], fr.R.sensor[3]);
@@ -221,6 +273,7 @@ export function makeDrawnCar(dims, painted, { lite = false, envMap = null } = {}
   brake.position.set(backXAt(fr, zb) - 0.004 * fr.L, 0, zb);
   brake.rotation.y = -Math.PI / 2;
   g.add(brake);
+  if (painted.nameCanvas) g.add(nameDecal(fr, painted.nameCanvas, Mat));
 
   let open = -1;
   function setOpen(t) {

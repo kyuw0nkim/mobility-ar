@@ -155,7 +155,7 @@ try {
   await home.goto(`http://localhost:8766/car.html?id=${id}`);
   await home.waitForFunction(() => window.__raimCar, null, { timeout: 15000 }).catch(() => {});
   const hc = await home.evaluate(() => window.__raimCar);
-  ok(hc && hc.ok && hc.vehicle === 'taxi' && hc.name, '집에서 보기: 로보택시, 이름');
+  ok(hc && hc.ok && hc.vehicle === 'taxi' && hc.name, '집에서 보기: 택시, 이름');
   await wait(800);
   await home.screenshot({ path: shot('home') });
   ok(homeErr.length === 0, `집에서 보기 오류 없음 ${JSON.stringify(homeErr)}`);
