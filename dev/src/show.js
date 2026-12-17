@@ -14,6 +14,7 @@ import { carSnapshot } from './car-snapshot.js';
 import { makeBackdrop, makeClock, CAM } from './show-backdrop.js';
 import { makeEgg } from './show-egg.js';
 import { postLog } from './research.js';
+import { makeDecor, DECORS } from './show-decor.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -76,7 +77,7 @@ function place(c) {
 const offscreen = (c) => Math.abs(c.obj.position.x) > viewHalf + CAR_LEN * 0.6 + 1;
 
 // ---------- 차 ----------
-const cars = []; // {id, t, sample, painted, obj, tag, ring, s, v, leaving, newUntil}
+const cars = []; // {id, t, sample, deco, painted, obj, tag, ring, s, v, leaving, newUntil} (deco: 차 사이를 걷는 장식 — 크리스마스 루돌프)
 // 퍼레이드에서는 어떤 차든 이름표를 'PBV'로 통일
 const vehicleName = () => 'PBV';
 
@@ -140,10 +141,11 @@ function addCar({ id = null, t = 0, sample = false, painted, s, isNew = false })
 function removeCar(c) {
   const i = cars.indexOf(c);
   if (i >= 0) cars.splice(i, 1);
+  if (c.deco) { scene.remove(c.obj); return; } // 장식 모델은 다시 쓰므로 지우지 않음
   if (c.tag) { c.tag.material.map.dispose(); c.tag.material.dispose(); }
   disposeObject(c.obj);
 }
-const realCars = () => cars.filter((c) => !c.sample);
+const realCars = () => cars.filter((c) => !c.sample && !c.deco);
 // 많으면 가장 오래된 차를, 진짜 차가 있으면 예시 차를 내보냄 (화면 밖에 나갈 때 빠짐)
 function trim() {
   const real = realCars().filter((c) => !c.leaving).sort((a, b) => a.t - b.t);
@@ -174,7 +176,9 @@ function freeSpot() {
 }
 
 // ---------- 움직임 ----------
+const decoWaiting = []; // 화면 밖 들어오는 자리가 비면 넣을 장식
 function step(dt) {
+  if (decoWaiting.length && entranceClear()) { const c = decoWaiting.shift(); c.s = 0; place(c); scene.add(c.obj); cars.push(c); }
   const n = cars.length;
   if (!n) return;
   const order = cars.slice().sort((a, b) => ((a.s % R) + R) % R - (((b.s % R) + R) % R));
@@ -393,18 +397,46 @@ keepAwake();
 document.addEventListener('visibilitychange', keepAwake);
 canvas.addEventListener('click', () => { if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); });
 
+// 날씨·장식 (관리자에서 켜고 끔): 눈·비·크리스마스. 루돌프는 차 고리에 끼어 함께 걷는다
+function addWalker(obj, { initial }) {
+  const c = { id: null, t: 0, sample: false, deco: true, painted: null, obj, tag: null, ring: null, s: 0, v: V0 * 0.6, leaving: false, newUntil: 0 };
+  if (initial) { c.s = freeSpot(); place(c); scene.add(obj); cars.push(c); } else decoWaiting.push(c);
+  return c;
+}
+function removeWalker(c) {
+  const i = decoWaiting.indexOf(c);
+  if (i >= 0) { decoWaiting.splice(i, 1); return; }
+  c.leaving = true;
+}
+const decor = makeDecor({ scene, backdrop, params, addWalker, removeWalker });
+function renderDecor() {
+  const box = $('decorBtns');
+  box.innerHTML = '';
+  for (const d of DECORS) {
+    const b = document.createElement('button');
+    const isOn = decor.isOn(d.id);
+    b.className = `btn toggle${isOn ? ' on' : ''}`; b.setAttribute('aria-pressed', String(isOn));
+    b.textContent = `${d.icon} ${d.label} ${isOn ? '켜짐' : '꺼짐'}`;
+    b.onclick = () => { decor.set(d.id, !decor.isOn(d.id)); bumpAdmin(); };
+    box.appendChild(b);
+  }
+}
+decor.onChange(renderDecor);
+renderDecor();
+
 // 숨은 기능: 오른쪽 아파트 3번 터치 → 직원이 나와 손 흔들고 크레딧
 const egg = makeEgg({ scene, camera, canvas, viewHalf: () => viewHalf, busy: () => !!arriveNow || !$('pick').hidden || arriving || !$('adminModal').hidden || !$('pinModal').hidden });
 window.addEventListener('resize', resize);
 resize();
-let last = performance.now(), lastSky = -1e9, skyNow = {}, lastEgg = performance.now();
+let last = performance.now(), lastSky = -1e9, skyNow = {}, lastEgg = performance.now(), last0 = performance.now();
 renderer.setAnimationLoop(() => {
   const now = performance.now();
   const dt = Math.min(0.1, (now - last) / 1000) * SPEED;
   last = now;
   step(dt);
   egg.update(Math.min(0.1, (now - lastEgg) / 1000)); lastEgg = now;
-  if (now - lastSky > 200) { lastSky = now; skyNow = skyClock(); backdrop.apply(skyNow, cars); }
+  if (now - lastSky > 200) { lastSky = now; skyNow = skyClock(); backdrop.apply(skyNow, cars); backdrop.sun.intensity *= decor.sunFactor(); }
+  decor.update(Math.min(0.1, (now - last0) / 1000), skyNow); last0 = now;
   $('count').textContent = `지금 달리는 차 ${realCars().length}대`;
   renderer.render(scene, camera);
 });
@@ -414,9 +446,10 @@ setInterval(() => { poll(); }, POLL_MS);
 
 window.__raimShow = {
   state: () => ({
-    cars: cars.map((c) => ({ id: c.id, sample: c.sample, s: c.s, x: c.obj.position.x, y: c.obj.position.y, v: c.v, leaving: c.leaving, isNew: !!c.newUntil, name: !!c.painted.nameCanvas })),
-    queue: queue.map((m) => m.id), arriving: arriveNow, busy: arriving, note: $('note').hidden ? '' : $('note').textContent, viewHalf, L, sky: skyNow, egg: egg.state(),
+    cars: cars.map((c) => ({ id: c.id, sample: c.sample, s: c.s, x: c.obj.position.x, y: c.obj.position.y, v: c.v, leaving: c.leaving, isNew: !!c.newUntil, name: !!(c.painted && c.painted.nameCanvas), deco: !!c.deco })),
+    queue: queue.map((m) => m.id), arriving: arriveNow, busy: arriving, note: $('note').hidden ? '' : $('note').textContent, viewHalf, L, sky: skyNow, egg: egg.state(), decor: decor.state(),
   }),
   poll,
   egg: () => egg.start(),
+  decor: (id, v) => decor.set(id, v),
 };
