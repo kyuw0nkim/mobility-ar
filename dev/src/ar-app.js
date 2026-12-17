@@ -165,7 +165,6 @@ function openBrag(snap) {
   if (nm) $('bragName').src = nm.toDataURL('image/png');
   $('bragAsk').hidden = false; $('bragDone').hidden = true;
   $('bragMsg').textContent = '';
-  $('bragConsentWrap').hidden = !researchOn(); $('bragConsent').checked = false; // 연구 보관 동의 (늘 비워 두고 시작)
   visit.ev('brag');
   $('btnBrag').disabled = false; $('btnBrag').textContent = '내 차 자랑하기';
   $('brag').hidden = false;
@@ -188,14 +187,14 @@ $('btnBrag').onclick = async () => {
   $('btnBrag').disabled = true; $('btnBrag').textContent = '보내는 중…';
   $('bragMsg').textContent = '';
   bragTimer(BRAG_IDLE_MS);
-  const consent = researchOn() && $('bragConsent').checked;
-  visit.ev('send', consent ? 1 : 0);
+  visit.ev('send');
   try {
-    const r = await sendCar(b.snap, researchOn() ? { consent, sid: visit.sid } : null);
+    // 미리보기 때 보관함에 넣은 그 차와 이음 (보관이 아직이면 3초까지만 기다림)
+    const rid = researchOn() && b.snap.keep ? await Promise.race([b.snap.keep, new Promise((r) => setTimeout(() => r(null), 3000))]) : null;
+    const r = await sendCar(b.snap, researchOn() ? { sid: visit.sid, ...(rid ? { rid } : {}) } : null);
     if (brag !== b) return;
     b.id = r.id;
-    visit.set('car', r.id); visit.set('consent', consent); visit.ev('sent');
-    $('bragConsentWrap').hidden = true;
+    visit.set('car', r.id); visit.ev('sent');
     $('bragQr').innerHTML = qrSvg(carPageUrl(r.id));
     $('bragKeep').textContent = `${r.keepDays || 7}일 동안 볼 수 있어요`;
     $('bragAsk').hidden = true; $('bragDone').hidden = false;

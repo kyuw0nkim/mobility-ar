@@ -170,8 +170,6 @@
   .brag-qr .qr { width: 150px; height: 150px; flex-shrink: 0; }
   .brag-qr .qr svg { width: 100%; height: 100%; display: block; border-radius: 8px; }
   .brag-qr p { margin: 0; line-height: 1.55; font-size: 1rem; }
-  .brag-consent { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; font-size: .95rem; line-height: 1.45; cursor: pointer; }
-  .brag-consent input { width: 26px; height: 26px; margin: 2px 0 0; flex-shrink: 0; accent-color: var(--c-301); }
   @media (max-width: 760px) {
     .brag-screen { padding: 14px 16px; }
     .brag-main { grid-template-columns: minmax(0, 1fr); gap: 14px; }
@@ -324,8 +322,6 @@
       <div id="bragAsk" class="brag-block">
         <p class="brag-lead">내 차를 <b>큰 화면</b>에 보여 줄까요?<br>다른 친구들의 차와 함께 도시를 달려요.</p>
         <button class="btn primary xl" id="btnBrag">내 차 자랑하기</button>
-        <!-- 연구용 보관 동의 (서버에서 연구 기록을 켰을 때만 보임. 문구는 IRB 승인 문구로 바꿔 쓰기) -->
-        <label class="brag-consent glass solid" id="bragConsentWrap" hidden><input type="checkbox" id="bragConsent"><span><b>보호자 확인:</b> 이 그림을 연구에 써도 괜찮아요<br><span class="muted">과학관 연구 안내문을 읽었어요. 체크하지 않아도 자랑하기는 똑같이 돼요.</span></span></label>
         <button class="btn ghost lg" id="btnBragHome">그냥 끝내기</button>
         <p class="start-msg" id="bragMsg" aria-live="polite"></p>
       </div>

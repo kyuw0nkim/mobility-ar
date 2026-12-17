@@ -13,13 +13,15 @@
 // 보관: 차마다 KEEP_DAYS일 뒤 저절로 사라짐. 저장하는 것은 도안 사진 두 장, 그 사진에서 오려 낸 손글씨 이름 그림, 차 종류뿐.
 //
 // 연구용 기록 (환경 변수 RESEARCH_KEEP=1 일 때만. 꺼져 있으면 아래는 아무것도 저장하지 않음):
-//  · 목록·차 정보에 research: true → 태블릿은 동의 칸과 관람 기록, 집에서 보기·모니터는 기록을 보냄
-//  · POST ?a=add 에 consent: true 면 같은 차를 만료 없는 보관함(rarch:*)에도 씀. 퍼레이드·QR은 그대로 7일 (보관함은 읽지 않음)
+//  · 목록·차 정보에 research: true → 태블릿은 관람 기록, 집에서 보기·모니터는 기록을 보냄
+//  · 도안을 찍은 차는 [자랑하기]와 상관없이 모두 만료 없는 보관함(rarch:*)에 씀 (비식별 자료라 따로 동의를 받지 않음, 2026-12-17 결정). 퍼레이드·QR은 그대로 7일 (보관함은 읽지 않음)
+//  POST ?a=keep {vehicle, ext, int, name?, sid?, dev}   찍은 차를 보관함에만 (미리보기가 뜰 때 태블릿이 보냄) → {rid}
+//  POST ?a=add 에 rid가 있으면 그 보관함 항목에 퍼레이드 차 번호(car)만 덧붙임. 없으면(보관이 실패했거나 예전 태블릿) 그 차를 새로 보관
 //  POST ?a=log {k: visit|home|show, ...}   관람 기록 한 줄 (이름·IP는 저장하지 않음) → rlog:<k> 목록 끝에
 //  연구용 읽기·지우기 (머리글 Authorization: Bearer <RESEARCH_TOKEN>, 16자 이상. 관리자 암호 4300으로는 안 열림):
 //  GET  ?a=rlist&what=visit|home|show|cars&start=0&n=500   기록 또는 보관한 차 목록 (오래된 것부터)
 //  GET  ?a=rimg&id=&k=ext|int|name                         보관한 도안 사진
-//  POST ?a=rdel {ids: [...]} 또는 {all: true}              보관한 차 지우기 (보호자 요청·보관 기간 끝)
+//  POST ?a=rdel {ids: [...]} 또는 {all: true}              보관한 차 지우기 (보호자 요청·보관 기간 끝). id는 보관 번호나 퍼레이드·QR 차 번호 → {n, ids: 지운 보관 번호}
 //  GET  ?a=rstat                                           쌓인 양과 상한
 //  POST ?a=rprune {logs: {visit: n, home: n, show: n}, cars: [...]}  내려받은 만큼 서버에서 비우기 (앞에서 n줄, 그 차들)
 // 무료 저장소(250MB)를 퍼레이드와 나눠 쓰므로 상한을 둠: 넘으면 더 모으지 않고(퍼레이드는 그대로) 내려받기 --prune으로 비우면 다시 모음.
@@ -132,6 +134,17 @@ function makeHandler(getRedis = upstash, {
     if (!redis) return send(503, { error: 'no-store', message: '자랑하기 저장소가 아직 연결되지 않았어요' });
     const q = new URL(req.url, 'http://x').searchParams;
     const a = q.get('a') || 'list';
+    // 보관함에 차 하나 넣는 명령 (상한에 닿으면 ok: false, full: true → 퍼레이드에만)
+    const archiveCmds = async (id, meta, { ext, int, name, sid }) => {
+      const [n] = await redis([['LLEN', 'rarch:list']]);
+      if (n >= maxCars()) return { ok: false, full: true, cmds: [] };
+      const cmds = [['SET', `rarch:${id}`, JSON.stringify({ ...meta, ...(sid ? { sid } : {}) })]];
+      if (ext) cmds.push(['SET', `rarch:${id}:ext`, ext]);
+      if (int) cmds.push(['SET', `rarch:${id}:int`, int]);
+      if (name) cmds.push(['SET', `rarch:${id}:name`, name]);
+      cmds.push(['RPUSH', 'rarch:list', id]);
+      return { ok: true, full: false, cmds };
+    };
     // 연구용 읽기 (열쇠 필요, 캐시 안 함)
     const researchGet = async (a, q) => {
       if (!tokenOk(req)) return send(403, { error: 'token' });
@@ -221,18 +234,36 @@ function makeHandler(getRedis = upstash, {
         if (int) cmds.push(['SET', `car:${id}:int`, int, 'EX', KEEP_S]);
         if (name) cmds.push(['SET', `car:${id}:name`, name, 'EX', KEEP_S]);
         cmds.push(['LPUSH', 'cars:recent', id], ['LTRIM', 'cars:recent', 0, LIST_N - 1], ['INCR', 'cars:ver']);
-        // 연구용 보관함: 연구 기록이 켜져 있고 보호자가 동의한 차만, 만료 없이 (퍼레이드·QR은 위의 7일짜리만 읽음)
-        let archived = research() && body.consent === true, full = false;
-        if (archived) { const [n] = await redis([['LLEN', 'rarch:list']]); if (n >= maxCars()) { archived = false; full = true; } } // 보관함이 차면 퍼레이드에만
-        if (archived) {
-          cmds.push(['SET', `rarch:${id}`, JSON.stringify({ ...meta, ...(sid ? { sid } : {}), consent: true })]);
-          if (ext) cmds.push(['SET', `rarch:${id}:ext`, ext]);
-          if (int) cmds.push(['SET', `rarch:${id}:int`, int]);
-          if (name) cmds.push(['SET', `rarch:${id}:name`, name]);
-          cmds.push(['RPUSH', 'rarch:list', id]);
+        // 연구용 보관함: 연구 기록이 켜져 있으면 올라온 차 모두, 만료 없이 (퍼레이드·QR은 위의 7일짜리만 읽음)
+        let archived = false, full = false;
+        if (research()) {
+          const rid = typeof body.rid === 'string' && ID_RE.test(body.rid) ? body.rid : null; // 미리보기 때 이미 보관한 그 차
+          const [old] = rid ? await redis([['GET', `rarch:${rid}`]]) : [null];
+          if (old) { cmds.push(['SET', `rarch:${rid}`, JSON.stringify({ ...JSON.parse(old), car: id })]); archived = true; }
+          else { const r = await archiveCmds(id, { ...meta, car: id }, { ext, int, name, sid }); cmds.push(...r.cmds); archived = r.ok; full = r.full; }
         }
         await redis(cmds);
         return send(200, { id, keepDays: KEEP_DAYS, ...(archived ? { archived: true } : {}), ...(full ? { archiveFull: true } : {}) });
+      }
+      if (a === 'keep') {
+        // 찍은 차를 보관함에만 (퍼레이드에는 안 올라감). 연구 기록이 꺼져 있으면 받지 않음
+        if (!research()) return send(200, { ok: false, off: true });
+        const vehicle = body.vehicle;
+        if (!VEHICLES.includes(vehicle)) return send(400, { error: 'bad-vehicle' });
+        const ext = b64(body.ext), int = b64(body.int);
+        if (ext === undefined || int === undefined || (!ext && !int)) return send(400, { error: 'bad-image' });
+        const name = ext ? png64(body.name) : null;
+        if (name === undefined) return send(400, { error: 'bad-name' });
+        const sid = typeof body.sid === 'string' && SID_RE.test(body.sid) ? body.sid : null;
+        const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+        const rk = `rl:log:${ip}`; // 기록과 같은 1분 상한
+        const [, n] = await redis([['SET', rk, '0', 'EX', 60, 'NX'], ['INCR', rk]]);
+        if (n > LOG_PER_MIN) return send(429, { error: 'too-fast' });
+        const rid = makeId();
+        const r = await archiveCmds(rid, { id: rid, vehicle, t: Date.now(), ext: !!ext, int: !!int, ...(name ? { name: true } : {}) }, { ext, int, name, sid });
+        if (!r.ok) return send(200, { ok: false, ...(r.full ? { full: true } : {}) });
+        await redis(r.cmds);
+        return send(200, { ok: true, rid });
       }
       if (a === 'log') {
         // 연구 기록이 꺼져 있으면 받기만 하고 버림 (태블릿이 예전 설정으로 보내도 오류 없이)
@@ -264,13 +295,17 @@ function makeHandler(getRedis = upstash, {
         if (!tokenOk(req)) return send(403, { error: 'token' });
         let ids;
         if (body.all === true) [ids] = await redis([['LRANGE', 'rarch:list', 0, -1]]);
-        else if (Array.isArray(body.ids) && body.ids.length && body.ids.every((x) => ID_RE.test(x))) ids = body.ids;
-        else return send(400, { error: 'bad-ids' });
+        else if (Array.isArray(body.ids) && body.ids.length && body.ids.every((x) => ID_RE.test(x))) {
+          // 보관 번호 또는 퍼레이드·QR 차 번호(car) 어느 쪽으로 불러도 그 차를 찾음 (보호자는 QR 번호만 앎)
+          const [all] = await redis([['LRANGE', 'rarch:list', 0, -1]]);
+          const metas = all.length ? (await redis([['MGET', ...all.map((id) => `rarch:${id}`)]]))[0] : [];
+          ids = all.filter((id, i) => { const m = metas[i] ? JSON.parse(metas[i]) : {}; return body.ids.includes(id) || (m.car && body.ids.includes(m.car)); });
+        } else return send(400, { error: 'bad-ids' });
         const keys = ids.flatMap((id) => [`rarch:${id}`, `rarch:${id}:ext`, `rarch:${id}:int`, `rarch:${id}:name`]);
         const cmds = body.all === true ? [['DEL', 'rarch:list']] : ids.map((id) => ['LREM', 'rarch:list', 0, id]);
         if (keys.length) cmds.push(['DEL', ...keys]);
         await redis(cmds);
-        return send(200, { ok: true, n: ids.length });
+        return send(200, { ok: true, n: ids.length, ids });
       }
       if (a === 'del' || a === 'clear') {
         if (String(body.pin || '') !== pin()) return send(403, { error: 'pin' });

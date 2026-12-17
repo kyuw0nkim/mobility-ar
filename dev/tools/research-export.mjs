@@ -3,7 +3,7 @@
 //   받은 것은 out 폴더의 raw/*.jsonl 뒤에 덧붙이고(같은 줄은 한 번만), CSV는 지금까지 모은 전체로 다시 만든다.
 //   --prune: 다 저장한 뒤 받은 만큼 서버에서 비움 (무료 저장소 250MB를 퍼레이드와 나눠 쓰므로 정기적으로. README '연구용 기록')
 //   --center: 둘러본 각도·따라가기 지수의 기준점(도로 cm). 없으면 diorama.json 경로의 가운데
-// 보관한 차 지우기 (보호자 요청·보관 기간 끝): --delete <차id>[,<차id>…]  또는  --delete-all (관람 기록은 이름이 없어 그대로 둠)
+// 보관한 차 지우기 (보호자 요청·보관 기간 끝): --delete <차id>[,<차id>…] (보관 번호나 QR 차 번호)  또는  --delete-all (관람 기록은 이름이 없어 그대로 둠)
 // 결과 (out 폴더):
 //   visits.csv  관람 한 번 = 한 줄 (단계별 시각, 횟수, 동선 지표, 집에서 다시 본 횟수)
 //   pose.csv    동선 한 점 = 한 줄 (sid, t, x, y, z, gx, gy, car_x, car_y, peek, seg: 구간 번호)
@@ -67,7 +67,7 @@ export function visitRow(v, center, homeBy, showBy) {
     rotate: (ev.find((e) => e[0] === 'rotateGo' || e[0] === 'rotateStay') || [''])[0],
     ...Object.fromEntries(['peek', 'stop', 'realign', 'previewInside', 'shotBtn', 'sendFail'].map((k) => [`n_${k}`, (v.n || {})[k] || 0])),
     peek_s: (v.sec || {}).peek || 0,
-    car: v.car || '', consent: v.consent ? 1 : 0,
+    car: v.car || '',
     home_opens: home.length,
     home_first_days: home.length ? Math.min(...home.map((h) => h.days ?? Infinity).filter(isFinite)) : '',
     home_last_days: home.length ? Math.max(...home.map((h) => h.days ?? -1)) : '',
@@ -88,14 +88,17 @@ async function del() {
   if (!r.ok) throw new Error(r.status === 403 ? '열쇠가 맞지 않아요 (RESEARCH_TOKEN)' : `지우기 실패: ${j.error || r.status}`);
   // 내 컴퓨터에 받아 둔 것도 지움 (도안 사진, raw/cars.jsonl의 그 차 줄). 다음 내려받기 때 CSV에서도 빠짐
   const f = join(OUT, 'raw', 'cars.jsonl');
+  const gone = new Set(all ? [] : [...body.ids, ...(j.ids || [])]); // 보관 번호들 (QR 번호로 불렀으면 아래에서 찾아 더함)
   let local = 0;
   if (existsSync(f)) {
     const lines = readFileSync(f, 'utf8').split('\n').filter(Boolean);
-    const keep = lines.filter((l) => { const c = JSON.parse(l); return !(all || body.ids.includes(c.id)); });
-    local = lines.length - keep.length;
+    const hit = (c) => all || gone.has(c.id) || (c.car && body.ids.includes(c.car));
+    for (const l of lines) { const c = JSON.parse(l); if (hit(c)) gone.add(c.id); }
+    const keep = lines.filter((l) => !hit(JSON.parse(l)));
+    local = new Set(lines.filter((l) => !keep.includes(l)).map((l) => JSON.parse(l).id)).size;
     writeFileSync(f, keep.join('\n') + (keep.length ? '\n' : ''));
   }
-  for (const id of all ? [] : body.ids) for (const k of ['ext-jpg', 'int-jpg', 'name-png']) { const p = join(OUT, 'images', `${id}-${k.replace('-', '.')}`); if (existsSync(p)) rmSync(p); }
+  for (const id of gone) for (const k of ['ext-jpg', 'int-jpg', 'name-png']) { const p = join(OUT, 'images', `${id}-${k.replace('-', '.')}`); if (existsSync(p)) rmSync(p); }
   if (all && existsSync(join(OUT, 'images'))) rmSync(join(OUT, 'images'), { recursive: true, force: true });
   console.log(`보관한 차를 지웠어요: 서버 ${j.n}대, ${OUT}에서 ${local}대 (cars.csv는 다음 내려받기 때 다시 만들어짐)`);
 }
@@ -119,7 +122,9 @@ async function main() {
     writeFileSync(f, [...old, ...add].join('\n') + '\n');
     console.log(`  ${n}: 새로 ${add.length}줄, 모두 ${merged[n].length}줄`);
   }
-  const { visit: visits, home: homeParts, show, cars } = merged;
+  const { visit: visits, home: homeParts, show } = merged;
+  // 보관한 차: 자랑하기를 하면 같은 id 줄에 퍼레이드 번호(car)가 덧붙어 다시 옴 → id마다 마지막 줄만
+  const cars = [...new Map(merged.cars.map((c) => [c.id, c])).values()];
   // 집에서 보기: 다른 앱에 다녀오면 같은 hid로 여러 번 옴 → hid마다 마지막 part만 (hid 없는 줄은 그대로)
   const lastPart = new Map();
   for (const h of homeParts) { const k = h.hid || Symbol(); const p = lastPart.get(k); if (!p || (h.part || 0) >= (p.part || 0)) lastPart.set(k, h); }
@@ -151,7 +156,7 @@ async function main() {
   writeFileSync(join(OUT, 'events.csv'), csv(evOut, ['sid', 'name', 't', 'data']));
   writeFileSync(join(OUT, 'home.csv'), csv(home.map((h) => ({ ...h, time_kst: kst(h.ts), save: (h.n || {}).save || 0, inside: (h.n || {}).inside || 0, rotate: (h.n || {}).rotate || 0 })), ['hid', 'car', 'time_kst', 'days', 'dur', 'part', 'gone', 'rotate', 'inside', 'save']));
   writeFileSync(join(OUT, 'show.csv'), csv(show.map((s) => ({ ...s, time_kst: kst(s.ts) })), ['time_kst', 'ev', 'car']));
-  writeFileSync(join(OUT, 'cars.csv'), csv(cars.map((c) => ({ ...c, made_kst: kst(c.t) })), ['id', 'sid', 'vehicle', 'made_kst', 'ext', 'int', 'name', 'consent']));
+  writeFileSync(join(OUT, 'cars.csv'), csv(cars.map((c) => ({ ...c, made_kst: kst(c.t) })), ['id', 'sid', 'car', 'vehicle', 'made_kst', 'ext', 'int', 'name']));
   const savedCars = []; // 사진을 모두 저장한 차 (--prune은 이 차들만 서버에서 지움)
   if (!NO_IMAGES && fresh.cars.length) {
     mkdirSync(join(OUT, 'images'), { recursive: true });

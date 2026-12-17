@@ -48,13 +48,17 @@ function pageJpeg(cv) {
   return o.toDataURL('image/jpeg', 0.86);
 }
 
-// snap: {vehicle, ext: 캔버스|null, int: 캔버스|null} → {id}
-// research: {consent: 보호자가 연구 보관에 동의했나, sid: 관람 기록 번호} (연구용 기록이 켜졌을 때만)
-export async function sendCar(snap, research = null) {
+function carBody(snap, extra) {
   const nm = snap.painted && snap.painted.nameCanvas;
-  const body = JSON.stringify({
-    vehicle: snap.vehicle, ext: pageJpeg(snap.ext), int: pageJpeg(snap.int), name: nm ? nm.toDataURL('image/png') : null, dev: deviceId(),
-    ...(research ? { consent: research.consent === true, ...(research.sid ? { sid: research.sid } : {}) } : {}),
+  return JSON.stringify({ vehicle: snap.vehicle, ext: pageJpeg(snap.ext), int: pageJpeg(snap.int), name: nm ? nm.toDataURL('image/png') : null, dev: deviceId(), ...extra });
+}
+
+// snap: {vehicle, ext: 캔버스|null, int: 캔버스|null} → {id}
+// research: {sid: 관람 기록 번호, rid: 미리보기 때 보관한 번호} (연구용 기록이 켜졌을 때만. 서버가 보관함의 차와 관람 기록·퍼레이드 차를 이음)
+export async function sendCar(snap, research = null) {
+  const body = carBody(snap, {
+    ...(research && research.sid ? { sid: research.sid } : {}),
+    ...(research && research.rid ? { rid: research.rid } : {}),
   });
   const ac = new AbortController();
   const t = setTimeout(() => ac.abort(), 20000);
@@ -64,6 +68,17 @@ export async function sendCar(snap, research = null) {
     if (!r.ok || !j.id) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status });
     return j;
   } finally { clearTimeout(t); }
+}
+
+// 연구용: 찍은 차를 보관함에만 (자랑하기를 안 해도). → 보관 번호 rid, 실패·꺼짐·상한이면 null (관람에는 영향 없음)
+export async function keepCar(snap, sid) {
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), 20000);
+  try {
+    const r = await fetch(`${API}?a=keep`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: carBody(snap, sid ? { sid } : {}), signal: ac.signal });
+    const j = await r.json().catch(() => ({}));
+    return r.ok && j.rid ? j.rid : null;
+  } catch (e) { return null; } finally { clearTimeout(t); }
 }
 
 export async function listCars(since = null) {

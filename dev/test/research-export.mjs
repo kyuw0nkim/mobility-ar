@@ -1,5 +1,5 @@
 // 연구용 기록 내려받기 시험: 시험 서버(--research)에 가짜 관람 기록을 넣고 tools/research-export.mjs로 받아 지표를 확인
-//  - 관람 A: 한 자리에서 10초 → 디오라마 둘레를 반 바퀴 걸음(반지름 80cm, 20초) → 위치 다시 맞추기로 튐, 내 차·동의·집에서 두 번
+//  - 관람 A: 한 자리에서 10초 → 디오라마 둘레를 반 바퀴 걸음(반지름 80cm, 20초) → 위치 다시 맞추기로 튐, 내 차·집에서 두 번
 //  - 관람 B: 기본 차, 동선 없음
 // (python3와 matplotlib이 있으면 tools/research-plots.py 그림도 만들어 봄)
 import { spawn, spawnSync } from 'node:child_process';
@@ -23,11 +23,11 @@ for (let t = 30; t <= 50; t += 0.5) { const a = -Math.PI / 2 + ((t - 30) / 20) *
 pose.push([50.5, 400, 400, 40, null, null, 0, 0, 0]); // 위치 다시 맞추기로 튐 → 새 구간
 const JPG = '/9j/4AAQSkZJRgABAQAAAQABAAD/' + 'A'.repeat(200);
 try {
-  const added = await post('add', { vehicle: 'taxi', ext: JPG, int: JPG, consent: true, sid: 'visitaaaa1', dev: 'tabX' });
-  check(added.archived === true, '동의한 차 → 보관함');
+  const added = await post('add', { vehicle: 'taxi', ext: JPG, int: JPG, sid: 'visitaaaa1', dev: 'tabX' });
+  check(added.archived === true, '올라온 차 → 보관함');
   await post('log', { k: 'visit', sid: 'visitaaaa1', dev: 'tabX', at: Date.UTC(2026, 11, 20, 3, 0), how: 'scan', own: true, vehicle: 'taxi', pages: ['ext', 'int'], dur: 70,
     ev: [['scanOpen', 0.2], ['page', 8, 'taxi-ext'], ['page', 15, 'taxi-int'], ['preview', 16, 1], ['go', 18], ['ar', 19, 'landscape'], ['aligned', 20], ['car', 20.1], ['arEnd', 52], ['brag', 52], ['send', 55, 1], ['sent', 56], ['end', 70, 'done']],
-    n: { peek: 1, stop: 2, previewInside: 3 }, sec: { peek: 5 }, pose, car: added.id, consent: true });
+    n: { peek: 1, stop: 2, previewInside: 3 }, sec: { peek: 5 }, pose, car: added.id });
   await post('log', { k: 'visit', sid: 'visitbbbb2', dev: 'tabY', at: Date.UTC(2026, 11, 20, 3, 5), how: 'scan', own: false, vehicle: 'taxi', pages: [], dur: 30,
     ev: [['scanOpen', 0.2], ['default', 3], ['preview', 4, 0], ['go', 5], ['ar', 6, 'landscape'], ['arEnd', 29], ['end', 30, 'defaultCar']], n: {}, sec: {}, pose: [] });
   await post('log', { k: 'home', car: added.id, at: Date.now(), days: 0.2, dur: 40, n: { inside: 1, save: 1, rotate: 3 } });
@@ -47,6 +47,13 @@ try {
   check(r2.status === 0 && /visit: 새로 1줄, 모두 3줄/.test(r2.stdout), '두 번째 내려받기: 새로 1줄, 모두 3줄 (지난번 것은 내 폴더에 남아 있음)');
   const r3 = exp();
   check(r3.status === 0 && /visit: 새로 0줄, 모두 3줄/.test(r3.stdout), '같은 것을 또 받아도 겹치지 않음');
+  // 찍기만 한 차(keep) → 내려받음 → 그 뒤에 자랑하기(rid로 이음) → 다시 받으면 cars.csv에 한 줄, 퍼레이드 번호(car)가 붙음
+  const kp = await post('keep', { vehicle: 'pbv', ext: JPG, sid: 'visitcccc3', dev: 'tabX' });
+  exp();
+  const kb = await post('add', { vehicle: 'pbv', ext: JPG, sid: 'visitcccc3', rid: kp.rid, dev: 'tabZ' });
+  const r4 = exp();
+  const kRows = readFileSync(join(out, 'cars.csv'), 'utf8').split('\n').filter((l) => l.startsWith(kp.rid));
+  check(r4.status === 0 && kp.rid && kb.archived && kRows.length === 1 && kRows[0].includes(kb.id) && existsSync(join(out, 'images', `${kp.rid}-ext.jpg`)), `찍기만 한 차도 보관, 자랑하기하면 같은 줄에 퍼레이드 번호 (${kRows[0]})`);
   const bad = spawnSync('node', [new URL('../tools/research-export.mjs', import.meta.url).pathname, '--url', BASE, '--out', out + '-x'], { env: { ...process.env, RESEARCH_TOKEN: 'wrong-token-wrong-token' }, encoding: 'utf8' });
   check(bad.status !== 0 && /열쇠/.test(bad.stderr), '틀린 열쇠 → 실패');
   const rd = (f) => readFileSync(join(out, f), 'utf8').replace(/^\ufeff/, '').trim().split('\n');
@@ -55,7 +62,7 @@ try {
   const A = visits.find((v) => v.sid === 'visitaaaa1'), B = visits.find((v) => v.sid === 'visitbbbb2');
   check(visits.length === 3 && A && B, '관람 3줄 (두 번 나눠 받은 것을 합침)');
   check(A.scan_s === '15.8' && A.ar_s === '33' && A.to_align_s === '1' && A.t_page2 === '15', `단계별 시간 (스캔 ${A.scan_s}초, AR ${A.ar_s}초, 위치 맞춤까지 ${A.to_align_s}초)`);
-  check(A.home_opens === '2' && A.home_after_day1 === '1' && A.home_save === '1' && A.show_picks === '1' && A.consent === '1', '집에서 2번(하루 지나 1번), 사진 저장 1, 퍼레이드에서 눌림 1');
+  check(A.home_opens === '2' && A.home_after_day1 === '1' && A.home_save === '1' && A.show_picks === '1', '집에서 2번(하루 지나 1번), 사진 저장 1, 퍼레이드에서 눌림 1');
   check(+A.stay_n >= 1 && +A.stay_max_s >= 9, `머문 자리 ${A.stay_n}회, 가장 길게 ${A.stay_max_s}초`);
   const half = Math.PI * 110; // 반 바퀴 길이 (한 자리에 있던 동안의 ±1cm 흔들림은 빠져야 함)
   check(Math.abs(+A.path_cm - half) < 15, `이동 거리 ${A.path_cm}cm (반 바퀴 약 ${Math.round(half)}cm)`);
@@ -80,6 +87,8 @@ try {
   } else console.log('  (python3 matplotlib 없음: 그림은 건너뜀)');
   const dl = exp('--delete', added.id);
   check(dl.status === 0 && !existsSync(join(out, 'images', `${added.id}-int.jpg`)) && !readFileSync(join(out, 'raw', 'cars.jsonl'), 'utf8').includes(added.id), `--delete: 서버와 내 폴더에서 그 차 지우기 (${dl.stdout.trim()})`);
+  const dq = exp('--delete', kb.id);
+  check(dq.status === 0 && !existsSync(join(out, 'images', `${kp.rid}-ext.jpg`)) && !readFileSync(join(out, 'raw', 'cars.jsonl'), 'utf8').includes(kp.rid), `--delete에 QR 차 번호: 찍을 때 보관한 그 차가 지워짐 (${dq.stdout.trim()})`);
   if (!process.argv.includes('--keep')) rmSync(out, { recursive: true, force: true }); else console.log('  결과:', out);
 } finally { srv.kill(); }
 console.log(fail ? '실패' : '통과');

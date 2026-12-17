@@ -10,7 +10,8 @@ import { CAR_TEMPLATES } from './car-templates.js';
 import { paintCar } from './car-paint.js';
 import { makeDrawnCar, carEnvironment } from './car-model.js';
 import { disposeObject } from './scene.js';
-import { visit } from './research.js'; // 연구용 관람 기록 (켜졌을 때만)
+import { visit, researchOn } from './research.js'; // 연구용 관람 기록 (켜졌을 때만)
+import { keepCar } from './show-client.js';
 
 const $ = (id) => document.getElementById(id);
 const DET_W = 960; // 찾기용 축소 영상 폭
@@ -211,6 +212,7 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     if (scan.ext && scan.int) await finish();
     else idleGuide();
   }
+  let keep = null; // 연구용 보관 (Promise → rid|null)
   async function finish() {
     const vehicle = scan.vehicle || DEFAULT_VEHICLE;
     guide('나만의 차를 만드는 중이에요…', '잠깐만 기다려 주세요', true);
@@ -218,6 +220,12 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     visit.set('vehicle', vehicle);
     visit.set('own', !!(scan.ext || scan.int)); // 내 도안으로 만든 차인가 (아니면 기본 차)
     visit.set('pages', ['ext', 'int'].filter((p) => scan[p]));
+    // 연구용: 찍은 차는 [자랑하기]를 안 해도 보관함에 (다시 찍으면 그 차도 따로). 기다리지 않음
+    keep = null;
+    if (researchOn() && visit.sid && (scan.ext || scan.int)) { // 관리자 시험(관람 기록 없음)은 빼고
+      const snap = { vehicle, ext: scan.ext, int: scan.int, painted };
+      keep = keepCar(snap, visit.sid).then((rid) => { if (rid) visit.ev('kept', rid); return rid; });
+    }
     close();
     openPreview(!!(scan.ext || scan.int));
   }
@@ -321,7 +329,7 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     resume() { if (!$('preview').hidden && !pv && painted) { $('previewCanvas').parentElement.style.background = ''; startPreview3D(); } },
     reset() { painted = null; scan = { vehicle: null, ext: null, int: null }; },
     // 내 차 자랑하기용: 스캔한 도안 사진(없으면 null: 기본 차로 달린 것)
-    snapshot() { return painted && (scan.ext || scan.int) ? { vehicle: painted.vehicle, ext: scan.ext, int: scan.int, painted } : null; },
+    snapshot() { return painted && (scan.ext || scan.int) ? { vehicle: painted.vehicle, ext: scan.ext, int: scan.int, painted, keep } : null; },
     // 시험용: 사진(ImageData) 한 장으로 바로 스캔
     async scanImageData(img) {
       if (!ensureDetector()) return { ok: false };

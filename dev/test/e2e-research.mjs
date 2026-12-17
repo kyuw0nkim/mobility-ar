@@ -1,7 +1,8 @@
-// 연구용 기록 전체 흐름 (시험 서버 --research, 가짜 ARCore). 꺼진 상태는 e2e-show.mjs가 확인 (동의 칸 안 보임·기록 없음)
-//  1) 태블릿: [시작하기] → 도안 두 장 → 미리보기 [안쪽 보기] → AR 주행(동선이 쌓임) → [끝내기] → 동의 칸 보임 → 체크 → [내 차 자랑하기] → [처음으로]
-//  2) 서버: 관람 기록 한 줄(사건·동선·차 번호·동의), 보관함에 그 차 (관람 번호와 이어짐)
-//  3) 동의 안 한 두 번째 관람: 보관함에 안 들어감
+// 연구용 기록 전체 흐름 (시험 서버 --research, 가짜 ARCore). 꺼진 상태는 e2e-show.mjs가 확인 (기록 없음)
+//  1) 태블릿: [시작하기] → 도안 두 장 → 미리보기 [안쪽 보기] → AR 주행(동선이 쌓임) → [끝내기] → [내 차 자랑하기] → [처음으로]
+//  2) 서버: 관람 기록 한 줄(사건·동선·차 번호), 보관함에 그 차 (미리보기 때 보관, 자랑하기하면 퍼레이드 번호가 붙음)
+//  3) 두 번째 관람: 그 차도 보관함에 (비식별 자료라 따로 동의를 받지 않음)
+//  4) 세 번째 관람: 찍고 미리보기에서 돌아감 → 자랑하기를 안 해도 찍은 차는 보관함에
 //  4) 집에서 보기: [안쪽 보기] 뒤 페이지를 닫으면 기록 한 줄
 // 먼저: node build.mjs && node tools/make-sheet.mjs && (cd test/xr-mock && node make-frames.mjs) && cp -r test/xr-mock dist/
 import { createRequire } from 'node:module';
@@ -35,7 +36,7 @@ const decorate = async (page, vehicle, color) => page.evaluate(async ({ T, vehic
   window.__testPages = out;
 }, { T: CAR_TEMPLATES, vehicle, color });
 
-async function oneVisit(tab, { consent, color }) {
+async function oneVisit(tab, { color }) {
   await tab.click('#btnStart');
   await tab.waitForFunction(() => !document.getElementById('scan').hidden, null, { timeout: 5000 });
   await decorate(tab, 'taxi', color);
@@ -48,14 +49,12 @@ async function oneVisit(tab, { consent, color }) {
   const during = await tab.evaluate(() => window.__raimAR.visit());
   await tab.click('#btnExit');
   await tab.waitForFunction(() => !document.getElementById('brag').hidden, null, { timeout: 5000 }).catch(() => {});
-  const consentShown = await tab.evaluate(() => !document.getElementById('bragConsentWrap').hidden && !document.getElementById('bragConsent').checked);
-  if (consent) await tab.check('#bragConsent');
   await tab.click('#btnBrag');
   await tab.waitForFunction(() => !document.getElementById('bragDone').hidden, null, { timeout: 10000 }).catch(() => {});
   const id = await tab.evaluate(() => window.__raimAR.brag() && window.__raimAR.brag().id);
   await tab.click('#btnBragDone');
   await wait(500);
-  return { during, consentShown, id };
+  return { during, id };
 }
 
 try {
@@ -67,20 +66,31 @@ try {
   await tab.reload();
   await tab.waitForFunction(() => !document.getElementById('btnStart').disabled, null, { timeout: 8000 });
   await wait(800);
-  const a = await oneVisit(tab, { consent: true, color: '#2a9d8f' });
+  const a = await oneVisit(tab, { color: '#2a9d8f' });
   ok(a.during && a.during.ev.includes('scanOpen') && a.during.ev.includes('preview') && a.during.ev.includes('ar'), `관람 중 사건: ${a.during && a.during.ev.join(' → ')}`);
   ok(a.during && a.during.ev.includes('aligned') && a.during.pose >= 3, `위치가 맞은 뒤 동선 ${a.during && a.during.pose}점`);
-  ok(a.consentShown, '자랑하기 화면에 동의 칸 (처음엔 비어 있음)');
   ok(/^[a-z0-9]{10}$/.test(a.id || ''), `보냄 (차 ${a.id})`);
   let visits = await rlist('visit');
   const va = visits[0];
-  ok(visits.length === 1 && va.car === a.id && va.consent === true && va.n.previewInside === 1 && va.pose.length >= 3 && va.ev.some((e) => e[0] === 'end' && e[2] === 'done'), `서버: 관람 기록 1줄 (차 번호·동의·안쪽 보기 1·동선 ${va && va.pose.length}점·끝 done)`);
+  ok(visits.length === 1 && va.car === a.id && !('consent' in va) && va.n.previewInside === 1 && va.pose.length >= 3 && va.ev.some((e) => e[0] === 'end' && e[2] === 'done'), `서버: 관람 기록 1줄 (차 번호·안쪽 보기 1·동선 ${va && va.pose.length}점·끝 done)`);
   ok(va && va.pose.every((p) => p.length === 9 && p.slice(1, 3).every((x) => Number.isInteger(x))), `동선 한 점 = 9칸, 좌표는 cm 정수 (예: ${va && JSON.stringify(va.pose[0])})`);
   let cars = await rlist('cars');
-  ok(cars.length === 1 && cars[0].id === a.id && cars[0].sid === va.sid, '보관함: 그 차 (관람 번호와 이어짐)');
-  const b = await oneVisit(tab, { consent: false, color: '#e76f51' });
+  ok(cars.length === 1 && cars[0].car === a.id && cars[0].sid === va.sid && va.ev.some((e) => e[0] === 'kept' && e[2] === cars[0].id), `보관함: 미리보기 때 보관한 그 차 한 대에 퍼레이드 번호가 붙음 (${cars[0] && cars[0].id} → ${a.id})`);
+  const b = await oneVisit(tab, { color: '#e76f51' });
   visits = await rlist('visit'); cars = await rlist('cars');
-  ok(visits.length === 2 && visits[1].consent === false && cars.length === 1 && b.id && b.id !== a.id, '동의 안 한 관람: 기록은 남고 보관함에는 안 들어감');
+  ok(visits.length === 2 && b.id && b.id !== a.id && cars.length === 2 && cars.some((c) => c.car === b.id && c.sid === visits[1].sid), '두 번째 관람: 그 차도 보관함에 (관람 번호와 이어짐)');
+  // 세 번째: 찍고 미리보기에서 [처음으로] (자랑하기 안 함) → 그래도 보관함에, 퍼레이드 번호 없음
+  await tab.click('#btnStart');
+  await tab.waitForFunction(() => !document.getElementById('scan').hidden, null, { timeout: 5000 });
+  await decorate(tab, 'taxi', '#264653');
+  await tab.evaluate(async () => { await window.__raimAR.carFlow().testPages('taxi', window.__testPages); });
+  await tab.waitForFunction(() => !document.getElementById('preview').hidden, null, { timeout: 8000 });
+  await wait(1500); // 보관 요청
+  await tab.click('#previewBack');
+  await wait(800);
+  visits = await rlist('visit'); cars = await rlist('cars');
+  const vc = visits[2];
+  ok(visits.length === 3 && cars.length === 3 && vc && !vc.car && cars.some((c) => !c.car && c.sid === vc.sid && c.ext), '자랑하기 안 한 관람: 찍은 차도 보관함에 (퍼레이드 번호 없음)');
   ok(tabErr.length === 0, `태블릿 오류 없음 ${JSON.stringify(tabErr)}`);
 
   const home = await browser.newPage({ viewport: { width: 390, height: 844 } });

@@ -102,7 +102,7 @@ try {
   await tab.waitForFunction(() => !document.getElementById('brag').hidden, null, { timeout: 5000 }).catch(() => {});
   ok(await tab.evaluate(() => !document.getElementById('brag').hidden && document.getElementById('start').hidden), 'AR 끝 → 자랑하기 화면');
   ok(await tab.evaluate(() => (document.getElementById('bragShot').getAttribute('src') || '').startsWith('data:image/png') && !document.getElementById('bragName').hidden), '자랑하기 화면: 차 사진·이름');
-  ok(await tab.evaluate(() => document.getElementById('bragConsentWrap').hidden && window.__raimAR.visit() === null), '연구용 기록이 꺼져 있으면 동의 칸 없음·관람 기록 안 모음');
+  ok(await tab.evaluate(() => window.__raimAR.visit() === null), '연구용 기록이 꺼져 있으면 관람 기록 안 모음');
   await tab.screenshot({ path: shot('tablet-ask') });
   await tab.click('#btnBrag');
   await tab.waitForFunction(() => !document.getElementById('bragDone').hidden, null, { timeout: 10000 }).catch(() => {});
