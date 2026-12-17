@@ -36,7 +36,9 @@ function textEdits({ ext, vehicle, n }) {
     if (e.page !== (ext ? 'ext' : 'int') || (e.vehicle && e.vehicle !== vehicle)) continue;
     const lines = LINES[n - 1].filter((l) => e.re.test(l.text));
     if (!lines.length) throw new Error(`${n}쪽: '${e.re}' 줄을 못 찾았어요`);
-    for (const { bb: [x0, y0, x1, y1] } of lines) {
+    lines.sort((a, b) => a.bb[1] - b.bb[1]);
+    for (const [li, { bb: [ox0, y0, ox1, y1] }] of lines.entries()) {
+      const dx = (e.shift && e.shift[vehicle] && e.shift[vehicle][li]) || 0, x0 = ox0 + dx, x1 = ox1 + dx;
       const h = y1 - y0;
       if (e.bg !== 'none') s += `<rect x="${x0 - 0.5}" y="${y0 - 0.2}" width="${x1 - x0 + 1}" height="${h + 0.4}" fill="${e.bg || '#fff'}"/>`;
       if (e.text) s += `<text x="${e.center ? (x0 + x1) / 2 : x0}" y="${y0 + 0.81 * h}"${e.center ? ' text-anchor="middle"' : ''} font-family='${FONT}' font-weight="${e.weight || 400}" font-size="${(h / 1.45).toFixed(2)}" fill="${e.color}">${esc(e.text)}</text>`;

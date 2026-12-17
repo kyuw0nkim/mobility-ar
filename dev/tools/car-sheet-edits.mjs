@@ -40,7 +40,9 @@ const INT_DESC = {
 };
 export const TEXT_EDITS = [
   { page: 'ext', re: /^흰 부분에 색칠하고/, text: '흰 부분에 색칠하고 그림을 그려요. 네 귀퉁이의 검은 무늬는 가리면 안돼요!', color: '#666', center: true },
-  { page: 'ext', re: /^창문/, text: '창문 (칠해도 안보여요)', color: 'rgb(65,84,107)', center: true, bg: 'none' },
+  // 택시는 창문 기둥이 글 한가운데를 지나가서 기둥 위 글씨가 3D 차에 보였음 → 가장 넓은 창(기둥 뒤쪽) 안으로 옮김.
+  // shift: 그 차의 줄마다(위에서부터: 오른쪽 옆면, 왼쪽 옆면) 가로로 옮기는 mm
+  { page: 'ext', re: /^창문/, text: '창문 (칠해도 안보여요)', color: 'rgb(65,84,107)', center: true, bg: 'none', shift: { taxi: [16, -15] } },
   { page: 'ext', re: /^여기에 자유롭게 그려요/, text: '', bg: 'none' },
   { page: 'int', re: /^(실내|짐칸) \(위에서/, text: '실내 (위에서 내려다본 모습)', weight: 700, color: '#333' },
   ...Object.entries(INT_DESC).map(([vehicle, text]) => ({ page: 'int', vehicle, re: /^(앞뒤 구분 없이|운전대가 없는|무엇을 싣고)/, text, color: '#666' })),

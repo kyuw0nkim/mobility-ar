@@ -12,7 +12,10 @@ import { readFileSync, writeFileSync, mkdtempSync, copyFileSync } from 'node:fs'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { NAME_BOX, BACK_MOVE, ROOF_PICK, VEHICLE_NAMES } from './car-sheet-edits.mjs';
+import { NAME_BOX, BACK_MOVE, ROOF_PICK, VEHICLE_NAMES, TEXT_EDITS } from './car-sheet-edits.mjs';
+// 인쇄용에서 옮긴 '창문' 글 (TEXT_EDITS의 shift): 앱이 지우는 자리도 같이 옮김
+const WIN_EDIT = TEXT_EDITS.find((e) => String(e.re) === String(/^창문/));
+const winShift = (b, vehicle, k) => { const dx = (WIN_EDIT && WIN_EDIT.shift && WIN_EDIT.shift[vehicle] && WIN_EDIT.shift[vehicle][k]) || 0; return [b[0] + dx, b[1], b[2] + dx, b[3]].map((v) => Math.round(v * 100) / 100); };
 const PDF = process.argv[2] || 'sheet-src/차도안-원본.pdf';
 const PRINT_PDF = process.argv[3] || '../RAIM-AR-차도안.pdf';
 const tmp = mkdtempSync(join(tmpdir(), 'cartpl-'));
@@ -152,7 +155,7 @@ PAGES.forEach((pg, idx) => {
         roof: clipped(NAVY), window: clipped(GLASS), pillar: clipped(WHITE).filter((b) => b[2] - b[0] < 12), lower: clipped(GREY),
         tires: circles(TIRE), hubs: circles(HUB),
         sensor: sensor ? R(sensor.bb) : null, divider: divider ? r2((divider.bb[0] + divider.bb[2]) / 2) : null,
-        nameSlot: R(slot.bb), hint: tl(/자유롭게/), labels: [...tl(/^창문/), ...tl(/들어갈 자리/)],
+        nameSlot: R(slot.bb), hint: tl(/자유롭게/), labels: [...tl(/^창문/).map((b) => winShift(b, pg.vehicle, k)), ...tl(/들어갈 자리/)],
       };
     });
   } else {
