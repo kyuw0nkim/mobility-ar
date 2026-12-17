@@ -1,6 +1,6 @@
 // 차 도안 PDF 고치기: 원본(sheet-src/차도안-원본.pdf) 위에 바뀐 부분만 덮어 그려 ../RAIM-AR-차도안.pdf를 만든다.
 //  - 쪽마다 제목 → '나의 자율주행 자동차 디자인 ① 겉모습' 등으로 통일
-//  - ① 겉모습의 '내 차 이름' 칸 좌우를 줄임 (NAME_BOX)
+//  - ① 겉모습의 이름 칸 좌우를 줄이고(NAME_BOX) 검은 점선으로, 안내 '내 PBV 이름 (크고 진하게 써요)'는 칸 바깥 위에
 //  - ① 옆면의 '차 이름이 들어갈 자리' 칸을 원본 그림에서 지움 (stripExterior)
 //  - ② 앞모습(PBV '한쪽 끝')을 빼고 뒷모습을 그 자리로 옮김, 지붕 색 고르기를 크게 (INT_BAND·BACK_MOVE·ROOF_PICK)
 //  - ② 실내 칸의 격자무늬 배경과 '사람 1명 크기' 원·글씨를 뺌 (원본 그리기 명령에서 그 부분만 지움)
@@ -64,10 +64,9 @@ function overlay({ sub, ext, slots, vehicle, n }) {
   s += `<text x="105" y="18.14" text-anchor="middle" font-family='${FONT}' font-weight="700" font-size="7" fill="#333">${TITLE} ${sub}</text>`;
   if (ext) {
     s += `<rect x="28.6" y="31.6" width="152.8" height="26.6" fill="#fff"/>`;
-    s += `<rect x="${nb.x0}" y="${nb.y0}" width="${nb.x1 - nb.x0}" height="${nb.y1 - nb.y0}" rx="4" fill="#fff" stroke="rgb(224,168,0)" stroke-width="0.7" stroke-dasharray="3 2"/>`;
-    s += `<text x="${nb.x0 + 4}" y="38.61" font-family='${FONT}' font-weight="700" font-size="3.6" fill="rgb(176,125,0)">내 차 이름</text>`;
-    s += `<text x="${nb.x1 - 4}" y="38.61" text-anchor="end" font-family='${FONT}' font-weight="400" font-size="3" fill="rgb(176,125,0)">여기 쓴 글씨가 차 앞면에 들어가요</text>`;
-    s += `<text x="105" y="51.1" text-anchor="middle" font-family='${FONT}' font-weight="700" font-size="5" fill="rgb(232,220,176)">크고 진하게 써요</text>`;
+    s += `<rect x="${nb.x0}" y="${nb.y0}" width="${nb.x1 - nb.x0}" height="${nb.y1 - nb.y0}" rx="4" fill="#fff" stroke="#000" stroke-width="0.7" stroke-dasharray="3 2"/>`;
+    // 안내 글은 점선 칸 바깥(위)에: 칸 안은 이름만 쓰는 빈 칸
+    s += `<text x="105" y="31.3" text-anchor="middle" font-family='${FONT}' font-weight="700" font-size="4.2" fill="#000">내 PBV 이름 <tspan font-weight="400" font-size="3.6">(크고 진하게 써요)</tspan></text>`;
     // 옆면 이름 자리 칸: 점선 두께(0.5mm)까지 흰색으로 덮음 (그 자리는 흰 차체라 그대로 '그리는 곳'이 됨)
   } else {
     // ② 앞·뒤: 띠를 흰색으로 덮고 → 뒷모습만 왼쪽으로 옮겨 그림 → 오른쪽에 큰 지붕 색 칸
