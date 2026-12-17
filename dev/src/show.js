@@ -8,7 +8,6 @@
 import * as THREE from 'three';
 import { makeDrawnCar, carEnvironment } from './car-model.js';
 import { paintCar } from './car-paint.js';
-import { CAR_TEMPLATES } from './car-templates.js';
 import { disposeObject } from './scene.js';
 import { listCars, paintFromServer, carPageUrl, qrSvg, adminCall, API } from './show-client.js';
 import { carSnapshot } from './car-snapshot.js';
@@ -77,10 +76,11 @@ const offscreen = (c) => Math.abs(c.obj.position.x) > viewHalf + CAR_LEN * 0.6 +
 
 // ---------- 차 ----------
 const cars = []; // {id, t, sample, painted, obj, tag, ring, s, v, leaving, newUntil}
-const vehicleName = (v) => (CAR_TEMPLATES[v] ? CAR_TEMPLATES[v].name : '차');
+// 퍼레이드에서는 어떤 차든 이름표를 'PBV'로 통일
+const vehicleName = () => 'PBV';
 
 // 차 이름표는 캔버스에 그려서 나눠 받는 글꼴이 저절로 안 받아짐 → 이름표 글자를 미리 받아 둠 (못 받아도 3초 뒤엔 그냥 진행)
-const TAG_TEXT = `멋진 NEW 차 ${Object.values(CAR_TEMPLATES).map((t) => t.name).join(' ')}`;
+const TAG_TEXT = '멋진 NEW 차 PBV';
 const tagFont = Promise.race([
   Promise.all(['700 54px', '800 34px'].map((f) => document.fonts.load(`${f} "Pretendard Variable"`, TAG_TEXT))).catch(() => {}),
   new Promise((r) => setTimeout(r, 3000)),
