@@ -201,64 +201,39 @@ piece(lambda bm: blob(bm, (0, -0.65, 3.17), (0.04, 0.03, 0.03), 8, 6), SKIN, W('
 
 # ---------- 머리카락 ----------
 CAP_C = HEAD_C + Vector((0, 0.04, 0.07)); CAP_R = (0.84, 0.77, 0.8)
+def hairline(ang):
+    """각도(0 = 앞, 도)에서 머리카락이 끝나는 높이 (CAP_C 기준). 앞머리 → 얼굴 옆 잔머리 → 귀 위 → 목덜미가 끊김 없이 둥글게 이어짐"""
+    a = abs(ang)
+    bang = -0.02 + 0.04 * abs(math.sin(math.radians(ang) * 16.4)) * (1 - smooth(30, 42, a))   # 앞머리 끝: 둥근 물결
+    h = bang + (-0.06 - bang) * smooth(38, 78, a)                      # 귀 위로 둥글게 올라감
+    h += (-0.5 - h) * smooth(105, 140, a)                              # 뒤는 목덜미까지
+    d = (a - 58) / 17                                                  # 얼굴 옆 잔머리: 끝이 둥근 가닥
+    if abs(d) < 1: h -= 0.42 * math.cos(d * math.pi / 2) ** 1.6
+    return h
 def cap(bm):
-    vs = blob(bm, CAP_C, CAP_R, 18, 12)
+    """머리카락 한 장: 정수리부터 앞머리·잔머리·뒷머리까지 이어진 둥근 껍질 (따로 붙인 가닥 없음)"""
+    blob(bm, CAP_C, CAP_R, 64, 36)
     kill = []
     for f in bm.faces:
         c = f.calc_center_median() - CAP_C
-        ang = math.degrees(math.atan2(c.x, -c.y))   # 0 = 앞
-        if abs(ang) < 64 and c.z < 0.42: kill.append(f)   # 얼굴 드러나는 곳
-        elif abs(ang) < 118 and c.z < -0.08: kill.append(f)   # 귀 아래 옆머리 (똥머리로 다 올려 묶음)
-        elif c.z < -0.5: kill.append(f)                   # 아래 (목덜미)
+        if c.z < hairline(math.degrees(math.atan2(c.x, -c.y))): kill.append(f)
     bmesh.ops.delete(bm, geom=kill, context='FACES')
-    bmesh.ops.solidify(bm, geom=bm.faces[:], thickness=0.05)
-piece(cap, HAIR, W('head'))
-# 앞머리: 이마를 덮는 둥근 가닥들 (눈썹 위에서 뚝 끊김)
-for k in range(8):
-    x = -0.6 + k * (1.2 / 7)
-    def bang(bm, x=x, k=k):
-        L = 3.47 + 0.03 * math.sin(k * 2.3)   # 끝 높이 조금씩 다르게
-        pts = []
-        for i in range(7):
-            t = i / 6
-            z = 3.98 + (L - 3.98) * t
-            dz = (z - CAP_C.z) / CAP_R[2]
-            rr = math.sqrt(max(0.02, 1 - dz * dz - (x / CAP_R[0]) ** 2 * 0.9))
-            y = CAP_C.y - CAP_R[1] * rr - 0.02 - 0.03 * math.sin(t * math.pi)
-            pts.append(Vector((x * (1 + 0.06 * t), y, z)))
-        rings = [(p, 0.105 * (1 - 0.35 * (i / 6) ** 3), 0.05) for i, p in enumerate(pts)]
-        loft(bm, rings, seg=8)
-    piece(bang, HAIR, W('head'))
-# 얼굴 옆 짧은 잔머리 (귀 앞으로 턱까지). 나머지 머리는 위로 올려 똥머리
-def hairw(p):
-    return {'head': 1.0}
-LOCKS = [(-60, 3.02, 0.4), (60, 3.02, 2.2)]
-for ang, zend, ph in LOCKS:
-    def lock(bm, ang=ang, zend=zend, ph=ph):
-        a = math.radians(ang)
-        n = Vector((math.sin(a), -math.cos(a) * 0.92, 0)).normalized()   # 바깥 방향
-        tg = Vector((math.cos(a), math.sin(a), 0))                       # 옆 방향
-        N = 11; rings = []; frames = []
-        for i in range(N):
-            s = i / (N - 1)
-            z = 3.9 + (zend - 3.9) * s
-            dz = (z - CAP_C.z) / CAP_R[2]
-            rc = 0.8 * math.sqrt(max(0.0, 1 - dz * dz))                       # 이 높이의 머리 둘레
-            th = (0.09 + 0.03 * math.sin(s * math.pi)) * (1 - 0.55 * smooth(0.8, 1, s))
-            w = (0.17 + 0.04 * math.sin(s * math.pi)) * (1 - 0.7 * smooth(0.75, 1, s))   # 끝은 둥글게 모임
-            R = max(rc + th * 0.55, 0.7 + 0.1 * smooth(3.4, 2.9, z))
-            wav = math.sin(s * math.pi * 3.4 + ph) * 0.045 * smooth(0.3, 0.7, s)
-            lat = math.sin(s * math.pi * 2.6 + ph * 1.7) * 0.05 * smooth(0.35, 0.8, s)
-            c = Vector((0, 0, z)) + n * (R + wav) + tg * lat
-            # 어깨 아래로는 어깨 뒤로 넘김 (팔이 머리카락 앞에 오게)
-            back = smooth(3.0, 2.6, z)
-            c.y = c.y * (1 - back) + max(c.y, 0.3 + 0.1 * abs(math.cos(a))) * back
-            if abs(c.x) > 0.84: c.x = math.copysign(0.84 + (abs(c.x) - 0.84) * 0.3, c.x)
-            rings.append((c, w, th)); frames.append((tg, n))
-        # 끝이 살짝 안으로 말림
-        c, w, th = rings[-1]; rings[-1] = (c - n * 0.06 + Vector((0, 0, 0.04)), w, th)
-        loft(bm, rings, seg=8, frame=lambda i: frames[i])
-    piece(lock, HAIR, hairw)
+    for v in bm.verts:   # 잘린 가장자리를 머리선에 딱 맞춤 (계단 없이 매끈한 선)
+        if v.is_boundary:
+            c = v.co - CAP_C
+            z = hairline(math.degrees(math.atan2(c.x, -c.y)))
+            k = math.sqrt(max(0.0, 1 - (z / CAP_R[2]) ** 2)) / max(1e-4, math.sqrt(max(0.0, 1 - (c.z / CAP_R[2]) ** 2)))
+            v.co = CAP_C + Vector((c.x * k, c.y * k, z))
+    for v in bm.verts:
+        c = v.co - CAP_C
+        ang = math.degrees(math.atan2(c.x, -c.y))
+        front = 1 - smooth(60, 90, abs(ang))
+        near = 1 - smooth(0.0, 0.22, c.z - hairline(ang))                     # 끝에 가까울수록 1
+        groove = 0.018 * (0.5 + 0.5 * math.cos(math.radians(ang) * 16.4)) * front * smooth(0.45, 0.1, c.z)  # 가닥 사이 얕은 홈
+        k = 1 - 0.07 * near * front - groove                                   # 끝은 얼굴 쪽으로 살짝 말려 들어감
+        v.co = CAP_C + Vector((c.x * k, c.y * k, c.z))
+    bmesh.ops.solidify(bm, geom=bm.faces[:], thickness=0.09)
+piece(cap, HAIR, W('head'), sub=0, group='hair')   # 머리카락은 따로 녹여 붙임: 얼굴 위에 둥근 가장자리로 얹힘
 
 # 똥머리: 정수리 조금 뒤에 둥근 머리 뭉치 + 감아 올린 결 + 하늘색 머리끈. hair 뼈로 통통 흔들림
 BUN = Vector((0, 0.16, 4.36))
@@ -269,18 +244,18 @@ def bun(bm):
         ang = math.atan2(d.y, d.x)
         k = 1 + 0.05 * math.sin(ang * 3 + d.z * 9)
         v.co = BUN + Vector((d.x * k, d.y * k, d.z))
-piece(bun, HAIR, W('hair'))
+piece(bun, HAIR, W('hair'), group='hair')
 piece(lambda bm: loft(bm, [(BUN + Vector((0, 0, -0.33)), 0.27, 0.25), (BUN + Vector((0, 0, -0.22)), 0.3, 0.28)], seg=14), SHIRT,
-      lambda p: {'hair': 0.6, 'head': 0.4})   # 머리끈
+      lambda p: {'hair': 0.6, 'head': 0.4}, group='hair')   # 머리끈
 piece(lambda bm: loft(bm, [(Vector((0, 0.12, 3.9)), 0.32, 0.3), (BUN + Vector((0, 0, -0.3)), 0.24, 0.22)], seg=12), HAIR,
-      lambda p: {'head': 1 - smooth(4.0, 4.1, p[2]), 'hair': smooth(4.0, 4.1, p[2])})   # 끈 아래 모인 머리
+      lambda p: {'head': 1 - smooth(4.0, 4.1, p[2]), 'hair': smooth(4.0, 4.1, p[2])}, group='hair')   # 끈 아래 모인 머리
 
 # ---------- 한 메시로 합치기 + 무게 ----------
 # 조각 사이가 이음매 없이 자연스럽게 이어지도록: 무리마다 복셀 리메시(한 덩어리 표면) → 부드럽게 → 면 줄이기.
 # 새 표면의 색·뼈 무게는 가장 가까운 원래 조각에서 가져오고, 무게는 이웃끼리 조금 섞어 관절이 부드럽게 굽게 함
 import numpy as np
 from mathutils.bvhtree import BVHTree
-VOXEL, KEEP = 0.02, {'body': 0.09, 'armR': 0.2, 'armL': 0.2}
+VOXEL, KEEP = 0.02, {'body': 0.09, 'hair': 0.12, 'armR': 0.2, 'armL': 0.2}
 verts, faces, fmat, wts, vcol = [], [], [], [], []
 def emit(vs, fs, ms, ws, cs):
     o = len(verts); verts.extend(vs); faces.extend(tuple(i + o for i in f) for f in fs); fmat.extend(ms); wts.extend(ws); vcol.extend(cs)
