@@ -81,6 +81,177 @@ function eraseHint(ctx, box) {
   ctx.putImageData(im, x0, y0);
 }
 
+// ── 대충 칠해 남은 흰 틈 메우기 ──
+// 빗금 사이, 테두리·바퀴 덮개를 따라 남은 좁은 흰 띠처럼 '칠하다 만' 종이를 둘레의 칠한 색으로 채운다.
+//  - 칠할 자리 = 빈 도안에서 흰 곳(인쇄된 테두리·회색 바퀴 덮개·창문은 빼고), 이어진 칸마다 따로(트럭 운전칸·짐칸)
+//  - 그중 종이색으로 남은 곳에서 폭이 GAP_W보다 좁은 곳만 메움 (지름 GAP_W 원이 들어가는 넓은 흰 곳은
+//    일부러 남긴 흰 바탕·눈 흰자위·글자 속일 수 있어 그대로)
+//  - 칸을 거의 안 칠했으면(흰 차에 작은 그림) 건드리지 않음
+export const GAP_W = 7; // mm
+const GAP_MIN_COVER = 0.15, FULL_COVER = 0.35;
+// 제곱 거리 변환 (Felzenszwalb): feat[i]인 점까지의 거리²
+function edt(feat, w, h) {
+  const INF = 1e12, d = new Float64Array(w * h), n = Math.max(w, h);
+  const f = new Float64Array(n), z = new Float64Array(n + 1), v = new Int32Array(n), g = new Float64Array(n);
+  const pass = (len, get, set) => {
+    for (let q = 0; q < len; q++) f[q] = get(q);
+    let k = 0; v[0] = 0; z[0] = -INF; z[1] = INF;
+    for (let q = 1; q < len; q++) {
+      let s;
+      while (true) { const p = v[k]; s = ((f[q] + q * q) - (f[p] + p * p)) / (2 * q - 2 * p); if (s <= z[k] && k > 0) k--; else break; }
+      if (s <= z[k]) { v[0] = q; z[0] = -INF; z[1] = INF; k = 0; continue; }
+      k++; v[k] = q; z[k] = s; z[k + 1] = INF;
+    }
+    k = 0;
+    for (let q = 0; q < len; q++) { while (z[k + 1] < q) k++; const p = v[k]; g[q] = (q - p) * (q - p) + f[p]; }
+    for (let q = 0; q < len; q++) set(q, g[q]);
+  };
+  for (let i = 0; i < w * h; i++) d[i] = feat[i] ? 0 : INF;
+  for (let x = 0; x < w; x++) pass(h, (y) => d[y * w + x], (y, val) => { d[y * w + x] = val; });
+  for (let y = 0; y < h; y++) pass(w, (x) => d[y * w + x], (x, val) => { d[y * w + x] = val; });
+  return d;
+}
+// 칠한 점(무게 wt)의 색을 빈 곳까지 부드럽게 번지게 (push-pull)
+function pushPull(col, wt, w, h) {
+  const lv = [{ c: col, a: wt, w, h }];
+  while (lv[lv.length - 1].w > 1 || lv[lv.length - 1].h > 1) {
+    const p = lv[lv.length - 1], W = Math.ceil(p.w / 2), H = Math.ceil(p.h / 2);
+    const c = new Float32Array(W * H * 3), a = new Float32Array(W * H);
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
+      const i = y * p.w + x, j = (y >> 1) * W + (x >> 1);
+      a[j] += p.a[i]; c[j * 3] += p.c[i * 3]; c[j * 3 + 1] += p.c[i * 3 + 1]; c[j * 3 + 2] += p.c[i * 3 + 2];
+    }
+    for (let j = 0; j < W * H; j++) if (a[j] > 1) { const s = 1 / a[j]; a[j] = 1; c[j * 3] *= s; c[j * 3 + 1] *= s; c[j * 3 + 2] *= s; }
+    lv.push({ c, a, w: W, h: H });
+  }
+  for (let l = lv.length - 2; l >= 0; l--) {
+    const p = lv[l], q = lv[l + 1];
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
+      const i = y * p.w + x, r = 1 - Math.min(1, p.a[i]);
+      if (r <= 0) continue;
+      // 거친 층을 겹선형으로 (네모 무늬가 안 보이게)
+      const fx = Math.min(Math.max((x + 0.5) / 2 - 0.5, 0), q.w - 1), fy = Math.min(Math.max((y + 0.5) / 2 - 0.5, 0), q.h - 1);
+      const qx = Math.floor(fx), qy = Math.floor(fy), tx = fx - qx, ty = fy - qy;
+      const qx1 = Math.min(qx + 1, q.w - 1), qy1 = Math.min(qy + 1, q.h - 1);
+      const ws = [[qy * q.w + qx, (1 - tx) * (1 - ty)], [qy * q.w + qx1, tx * (1 - ty)], [qy1 * q.w + qx, (1 - tx) * ty], [qy1 * q.w + qx1, tx * ty]];
+      for (const [j, f] of ws) {
+        const k = r * f;
+        p.c[i * 3] += k * q.c[j * 3]; p.c[i * 3 + 1] += k * q.c[j * 3 + 1]; p.c[i * 3 + 2] += k * q.c[j * 3 + 2]; p.a[i] += k * q.a[j];
+      }
+    }
+  }
+  return lv[0];
+}
+// 종이 색: 왼쪽 여백(그림이 없는 곳)의 중앙값
+function paperColor(ctx) {
+  const [x0, y0, x1, y1] = px([5, 25, 16, 270]);
+  return median(ctx.getImageData(x0, y0, x1 - x0, y1 - y0).data);
+}
+// ctx: 찍어 편 쪽, blank: 같은 쪽의 빈 도안(같은 크기 캔버스), box(mm): 볼 범위, clip: 이 안만 (Path2D, 없으면 box 전체)
+export function fillGaps(ctx, blank, box, clip, paper = paperColor(ctx)) {
+  const [x0, y0, x1, y1] = px(box, 1), w = x1 - x0, h = y1 - y0, N = w * h;
+  if (w <= 2 || h <= 2) return 0;
+  const B = blank.getContext('2d').getImageData(x0, y0, w, h).data;
+  const im = ctx.getImageData(x0, y0, w, h), S = im.data;
+  let inClip = null;
+  if (clip) {
+    const cc = document.createElement('canvas'); cc.width = w; cc.height = h;
+    const c2 = cc.getContext('2d'); c2.translate(-x0, -y0); c2.fill(clip);
+    inClip = c2.getImageData(0, 0, w, h).data;
+  }
+  // 칠할 자리. 색을 가져올 곳은 테두리 오차(회색 덮개·선이 조금 밀려 찍힘)만큼 안쪽만
+  const blankWhite = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    const o = i * 4;
+    blankWhite[i] = (!inClip || inClip[o + 3] > 128) && lum(B[o], B[o + 1], B[o + 2]) > 232 && chroma(B[o], B[o + 1], B[o + 2]) < 14 ? 1 : 0;
+  }
+  const dEdge = edt(blankWhite.map((v) => 1 - v), w, h), m = (0.6 * K) ** 2;
+  const src = new Uint8Array(N);
+  for (let i = 0; i < N; i++) src[i] = blankWhite[i] && dEdge[i] > m ? 1 : 0;
+  const region = blankWhite;
+  // 칸 나누기 (이어진 칠할 자리마다)
+  const part = new Int32Array(N).fill(-1), parts = [];
+  for (let s = 0; s < N; s++) {
+    if (!region[s] || part[s] >= 0) continue;
+    const id = parts.length, list = [s]; part[s] = id;
+    for (let k = 0; k < list.length; k++) {
+      const i = list[k], x = i % w;
+      for (const j of [i - 1, i + 1, i - w, i + w]) {
+        if (j < 0 || j >= N || (j === i - 1 && x === 0) || (j === i + 1 && x === w - 1)) continue;
+        if (region[j] && part[j] < 0) { part[j] = id; list.push(j); }
+      }
+    }
+    parts.push(list);
+  }
+  // 종이로 남은 점: 종이와 밝기·색 띠가 비슷한 점 (조명 그늘은 봐줌)
+  const Lp = lum(...paper), sp = paper[0] + paper[1] + paper[2] || 1;
+  const isPaper = (r, g, b) => {
+    if (lum(r, g, b) < 0.72 * Lp) return false;
+    const s = r + g + b || 1;
+    return Math.max(Math.abs(r / s - paper[0] / sp), Math.abs(g / s - paper[1] / sp), Math.abs(b / s - paper[2] / sp)) < 0.045;
+  };
+  const paperM = new Uint8Array(N), use = new Uint8Array(parts.length), cover = new Float32Array(parts.length);
+  for (let p = 0; p < parts.length; p++) {
+    const list = parts[p]; let n = 0;
+    for (const i of list) { const o = i * 4; if (isPaper(S[o], S[o + 1], S[o + 2])) { paperM[i] = 1; n++; } }
+    cover[p] = 1 - n / list.length;
+    use[p] = list.length > 40 && cover[p] >= GAP_MIN_COVER ? 1 : 0;
+  }
+  // 좁은 흰 곳 = 종이 − (지름 GAP_W 원으로 연 것)
+  const r2 = (GAP_W / 2 * K) ** 2;
+  const d1 = edt(paperM.map((v) => 1 - v), w, h);
+  const core = new Uint8Array(N);
+  for (let i = 0; i < N; i++) core[i] = paperM[i] && d1[i] > r2 ? 1 : 0;
+  const d2 = edt(core, w, h);
+  // 이어진 흰 곳마다: 둘레가 대부분 진한 선이면(눈 흰자위·테두리 그린 흰 모양) 일부러 남긴 흰색이라 그대로
+  const dark = (i) => { const o = i * 4, l = lum(S[o], S[o + 1], S[o + 2]); return l < 0.4 * Lp; };
+  // 선 둘레: 진하거나, 무채색으로 어두워진 점(선 가장자리가 흐리게 찍힌 것)
+  const inky = (i) => { const o = i * 4, l = lum(S[o], S[o + 1], S[o + 2]); return l < 0.4 * Lp || (l < 0.85 * Lp && chroma(S[o], S[o + 1], S[o + 2]) < 40); };
+  const hole = new Int32Array(N).fill(-1), keep = [];
+  for (let s0 = 0; s0 < N; s0++) {
+    if (!paperM[s0] || hole[s0] >= 0) continue;
+    const id = keep.length, list = [s0]; hole[s0] = id;
+    let edge = 0, nd = 0;
+    for (let k = 0; k < list.length; k++) {
+      const i = list[k], x = i % w;
+      for (const j of [i - 1, i + 1, i - w, i + w]) {
+        if (j < 0 || j >= N || (j === i - 1 && x === 0) || (j === i + 1 && x === w - 1) || !region[j]) continue;
+        if (paperM[j]) { if (hole[j] < 0) { hole[j] = id; list.push(j); } } else { edge++; if (inky(j)) nd++; }
+      }
+    }
+    keep.push(edge > 0 && nd / edge > 0.5);
+  }
+  // 칸마다 칠한 색을 번지게 해서 채움 (진한 선·글씨는 거의 섞지 않음)
+  //  - 칸을 FULL_COVER 넘게 칠했으면: 남은 흰 곳 모두 / 덜 칠했으면: 폭이 GAP_W보다 좁은 곳만
+  let filled = 0;
+  for (let p = 0; p < parts.length; p++) {
+    if (!use[p]) continue;
+    const list = parts[p], full = cover[p] >= FULL_COVER;
+    let bx0 = w, by0 = h, bx1 = 0, by1 = 0;
+    for (const i of list) { const x = i % w, y = (i / w) | 0; if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; }
+    const pw = bx1 - bx0 + 1, ph = by1 - by0 + 1;
+    const col = new Float32Array(pw * ph * 3), wt = new Float32Array(pw * ph);
+    const todo = [];
+    for (const i of list) {
+      const x = i % w - bx0, y = ((i / w) | 0) - by0, j = y * pw + x, o = i * 4;
+      if (paperM[i]) { if (!keep[hole[i]] && (full || d2[i] > r2)) todo.push([i, j]); continue; }
+      if (!src[i]) continue;
+      const a = dark(i) ? 0.02 : 1;
+      wt[j] = a; col[j * 3] = S[o] * a; col[j * 3 + 1] = S[o + 1] * a; col[j * 3 + 2] = S[o + 2] * a;
+    }
+    if (!todo.length) continue;
+    const pp = pushPull(col, wt, pw, ph);
+    for (const [i, j] of todo) {
+      const a = pp.a[j]; if (a <= 0) continue;
+      const o = i * 4;
+      S[o] = pp.c[j * 3] / a; S[o + 1] = pp.c[j * 3 + 1] / a; S[o + 2] = pp.c[j * 3 + 2] / a;
+      filled++;
+    }
+  }
+  if (filled) ctx.putImageData(im, x0, y0);
+  return filled;
+}
+
 // 옆면에 예전 '차 이름이 들어갈 자리' 칸이 인쇄돼 있나: 칸 위·아래 테두리 줄에 주황 점선 점이 많으면 (점선이라 절반쯤)
 export function printedSlot(ctx, slot) {
   // 주황 점선(가는 선)은 칸 테두리 줄에만 있고 바로 바깥(2mm)에는 없음. 차를 노랑·주황으로 넓게 칠했으면 바깥도 같은 색이라 칸으로 보지 않음
@@ -207,10 +378,12 @@ export async function paintCar(vehicle, pages = {}) {
 
   // ① 겉모습: 양옆
   const ext = copyCanvas(extSrc), ec = ext.getContext('2d');
+  const blankExt = pages.ext ? await loadBlank(vehicle, 'ext') : null;
   const extMat = matCanvas(), em = extMat.getContext('2d');
   for (const s of t.ext.sides) {
     const sil = silPath(s.silhouette);
     for (const h of s.hint) eraseHint(ec, h);
+    if (blankExt) fillGaps(ec, blankExt, s.bbox, sil);
     ec.save(); ec.clip(sil);
     ec.fillStyle = roof;
     for (const r of s.roof) ec.fillRect(r[0] * K, r[1] * K, (r[2] - r[0]) * K, (r[3] - r[1]) * K);
@@ -242,6 +415,12 @@ export async function paintCar(vehicle, pages = {}) {
   // ② 앞·뒤: 지붕 띠·창문
   const int = copyCanvas(intSrc), ic = int.getContext('2d');
   const intMat = matCanvas(), im2 = intMat.getContext('2d');
+  if (!oldInt && pages.int) {
+    // 뒷모습(지금 도안에서는 왼쪽 위)의 흰 틈 메우기
+    const b = t.int.views[1].bbox, dx = t.int.moveBack.dx, box = [b[0] + dx, b[1], b[2] + dx, b[3]];
+    const clip = new Path2D(); clip.roundRect(box[0] * K, box[1] * K, (box[2] - box[0]) * K, (box[3] - box[1]) * K, 2.6 * K);
+    fillGaps(ic, await loadBlank(vehicle, 'int'), box, clip);
+  }
   if (!oldInt) toOriginalLayout(ic, t);
   paintFront(ic, t, await loadFront(vehicle)); // 예전 도안의 앞모습 그림도 덮음 (앞면은 이름 자리)
   for (const h of t.int.hints || []) eraseHint(ic, h);
