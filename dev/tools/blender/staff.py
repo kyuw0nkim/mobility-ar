@@ -46,11 +46,21 @@ PANTS = mat('pants', '#29304B', 0.85)
 SHOES = mat('shoes', '#1F1F1F', 0.6)
 EYE = mat('eye', '#141414', 0.25)
 MLIST = [SKIN, HAIR, SHIRT, TIE, PANTS, SHOES, EYE]
+COLOR = {m.name: m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value[:3] for m in MLIST}
+# 녹여 붙인 몸은 한 재질(점토) + 점마다 색(Color Attribute): 색 경계가 계단처럼 깨지지 않고 부드럽게 바뀜
+def vcmat(name, rough):
+    m = bpy.data.materials.new(name)
+    nt = m.node_tree; b = nt.nodes['Principled BSDF']; b.inputs['Roughness'].default_value = rough
+    a = nt.nodes.new('ShaderNodeVertexColor'); a.layer_name = 'Col'
+    nt.links.new(a.outputs['Color'], b.inputs['Base Color'])
+    return m
+CLAY, GLOSS = vcmat('clay', 0.72), vcmat('eye', 0.25)
 MI = {m.name: i for i, m in enumerate(MLIST)}
 
 # ---------- 모양 만들기: 조각마다 bmesh → (부드럽게 나누기) → 한 메시로 합치며 뼈 무게를 매김 ----------
-PARTS = []   # (verts, faces, mat_index, weight_fn)
-def piece(build, m, weights, sub=1):
+PARTS = []   # (verts, faces, mat_index, weight_fn, group)
+# group: 같은 무리끼리는 나중에 한 덩어리로 녹여 붙임(복셀 리메시 → 매끈하게 → 면 줄이기). None은 그대로 (눈·넥타이·깃)
+def piece(build, m, weights, sub=1, group='body'):
     bm = bmesh.new()
     build(bm)
     me = bpy.data.meshes.new('tmp'); bm.to_mesh(me); bm.free()
@@ -63,7 +73,7 @@ def piece(build, m, weights, sub=1):
     fs = [tuple(p.vertices) for p in m2.polygons]
     ev.to_mesh_clear()
     bpy.data.objects.remove(o); bpy.data.meshes.remove(me)
-    PARTS.append((vs, fs, MI[m.name], weights))
+    PARTS.append((vs, fs, MI[m.name], weights, group))
 
 def loft(bm, rings, seg=10, cap=(True, True), frame=None):
     """rings: [(center, rx, ry)] 아래→위 (또는 길을 따라). frame(i) → (u, v) 단면 축 (없으면 x, y)"""
@@ -102,24 +112,24 @@ SHOULDER_Z, WAIST_Z, KNEE_Z = 2.48, 1.92, 0.95
 
 # 신발
 for sx in (-1, 1):
-    piece(lambda bm, sx=sx: rbox(bm, (sx * 0.31, -0.08, 0.14), (0.46, 0.7, 0.28), 0.12), SHOES, W(f'shin.{side(sx)}'))
+    piece(lambda bm, sx=sx: rbox(bm, (sx * 0.34, -0.08, 0.14), (0.46, 0.7, 0.28), 0.12), SHOES, W(f'shin.{side(sx)}'))
 # 바지 다리 (통 넓게, 밑단 접음)
 def legw(p):
     s = side(p[0]); t = smooth(KNEE_Z - 0.15, KNEE_Z + 0.15, p[2]); h = smooth(1.45, 1.75, p[2])
     return {f'shin.{s}': 1 - t, f'thigh.{s}': t * (1 - h), 'hips': t * h}
 for sx in (-1, 1):
-    x = sx * 0.3
-    piece(lambda bm, x=x: loft(bm, [((x, 0, 0.24), 0.29, 0.28), ((x, 0, 0.6), 0.29, 0.28), ((x, 0, 1.2), 0.3, 0.29),
+    x = sx * 0.33
+    piece(lambda bm, x=x: loft(bm, [((x, 0, 0.24), 0.28, 0.28), ((x, 0, 0.6), 0.28, 0.28), ((x, 0, 1.2), 0.29, 0.29),
                                      ((x * 0.85, 0, 1.6), 0.33, 0.33), ((x * 0.6, 0, 1.75), 0.34, 0.36)], seg=12), PANTS, legw)
-    piece(lambda bm, x=x: loft(bm, [((x, 0, 0.24), 0.315, 0.305), ((x, 0, 0.34), 0.325, 0.315), ((x, 0, 0.44), 0.315, 0.305)],
-                               seg=12, cap=(False, False)), PANTS, W(f'shin.{side(x)}'))   # 접은 밑단
+    piece(lambda bm, x=x: loft(bm, [((x, 0, 0.24), 0.3, 0.3), ((x, 0, 0.34), 0.31, 0.31), ((x, 0, 0.44), 0.3, 0.3)],
+                               seg=12, cap=(True, True)), PANTS, W(f'shin.{side(x)}'))   # 접은 밑단
 # 엉덩이 + 허리띠
 piece(lambda bm: loft(bm, [((0, 0, 1.4), 0.5, 0.36), ((0, 0, 1.62), 0.6, 0.4), ((0, 0, 1.98), 0.6, 0.39)], seg=14), PANTS, legw)
-piece(lambda bm: loft(bm, [((0, 0, 1.86), 0.62, 0.41), ((0, 0, 1.99), 0.62, 0.41)], seg=14, cap=(False, False)), PANTS, W('hips'), sub=0)
+piece(lambda bm: loft(bm, [((0, 0, 1.86), 0.62, 0.41), ((0, 0, 1.99), 0.62, 0.41)], seg=14, cap=(True, True)), PANTS, W('hips'), sub=0)
 # 셔츠 몸통 (짧고 둥글게)
 def torsow(p):
     t = smooth(1.95, 2.25, p[2]); return {'hips': 1 - t, 'spine': t}
-piece(lambda bm: loft(bm, [((0, 0, 1.8), 0.57, 0.37), ((0, 0, 2.1), 0.58, 0.38), ((0, 0, 2.42), 0.58, 0.38),
+piece(lambda bm: loft(bm, [((0, 0, 1.8), 0.56, 0.37), ((0, 0, 2.1), 0.55, 0.38), ((0, 0, 2.42), 0.57, 0.38),
                            ((0, 0, 2.58), 0.46, 0.33), ((0, 0, 2.66), 0.2, 0.17)], seg=14), SHIRT, torsow)
 # 깃 (넥타이 양옆 세모 깃)
 for sx in (-1, 1):
@@ -130,7 +140,7 @@ for sx in (-1, 1):
         for p, q in ((a, b), (b, c), (c, a)):
             p2, q2 = {a: a2, b: b2, c: c2}[p], {a: a2, b: b2, c: c2}[q]
             bm.faces.new((p, q, q2, p2) if sx < 0 else (q, p, p2, q2))
-    piece(collar, SHIRT, W('spine'), sub=1)
+    piece(collar, SHIRT, W('spine'), sub=1, group=None)
 # 넥타이 (매듭 + 길쭉한 끝)
 def tie(bm):
     rbox(bm, (0, -0.35, 2.56), (0.11, 0.07, 0.1), 0.03)
@@ -149,7 +159,7 @@ def tie(bm):
         bm.faces.new((top[k][1], bot[k][1], bot[k + 1][1], top[k + 1][1]))
     bm.faces.new((top[0][0], bot[0][0], bot[0][1], top[0][1]))
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.001)
-piece(tie, TIE, W('spine'), sub=0)
+piece(tie, TIE, W('spine'), sub=0, group=None)
 # 목
 piece(lambda bm: loft(bm, [((0, 0, 2.55), 0.14, 0.13), ((0, 0, 2.8), 0.14, 0.13)], seg=10), SKIN,
       lambda p: {'spine': 1 - smooth(2.6, 2.75, p[2]), 'head': smooth(2.6, 2.75, p[2])})
@@ -158,7 +168,7 @@ piece(lambda bm: loft(bm, [((0, 0, 2.55), 0.14, 0.13), ((0, 0, 2.8), 0.14, 0.13)
 ARM = {}
 for sx in (-1, 1):
     s = side(sx)
-    sh = Vector((sx * 0.6, 0, SHOULDER_Z)); el = Vector((sx * 0.68, 0.0, 2.04)); wr = Vector((sx * 0.74, -0.02, 1.68)); hd = Vector((sx * 0.76, -0.03, 1.46))
+    sh = Vector((sx * 0.6, 0, SHOULDER_Z)); el = Vector((sx * 0.75, 0.0, 2.05)); wr = Vector((sx * 0.84, -0.02, 1.7)); hd = Vector((sx * 0.87, -0.03, 1.49))
     ARM[s] = (sh, el, wr, hd)
     def armw(p, s=s, sh=sh, el=el, wr=wr):
         z = p[2]
@@ -166,15 +176,15 @@ for sx in (-1, 1):
         return {f'upperarm.{s}': a, f'forearm.{s}': (1 - a) * b, f'hand.{s}': (1 - b)}
     def armpath(t, sh=sh, el=el, wr=wr):
         return sh.lerp(el, t / 0.5) if t < 0.5 else el.lerp(wr, (t - 0.5) / 0.5)
-    piece(lambda bm, ap=armpath: loft(bm, [(ap(t), r, r) for t, r in ((0.3, 0.14), (0.5, 0.135), (0.75, 0.13), (1.0, 0.12))], seg=10), SKIN, armw)
-    piece(lambda bm, sh=sh, el=el: loft(bm, [(sh.lerp(el, 0.0) + Vector((0, 0, 0.06)), 0.2, 0.2), (sh.lerp(el, 0.35), 0.22, 0.21),
-                                             (sh.lerp(el, 0.62), 0.2, 0.19)], seg=12), SHIRT, armw)          # 소매
-    piece(lambda bm, sh=sh, el=el: loft(bm, [(sh.lerp(el, 0.56), 0.215, 0.205), (sh.lerp(el, 0.68), 0.215, 0.205)],
-                                        seg=12, cap=(False, False)), SHIRT, armw, sub=1)                       # 소매 접은 단
+    piece(lambda bm, ap=armpath: loft(bm, [(ap(t), r, r) for t, r in ((0.3, 0.14), (0.5, 0.135), (0.75, 0.13), (1.0, 0.12))], seg=10), SKIN, armw, group=f'arm{s}')
+    piece(lambda bm, sh=sh, el=el: loft(bm, [(sh.lerp(el, 0.0) + Vector((0, 0, 0.06)), 0.2, 0.2), (sh.lerp(el, 0.35), 0.21, 0.2),
+                                             (sh.lerp(el, 0.62), 0.19, 0.18)], seg=12), SHIRT, armw)          # 소매
+    piece(lambda bm, sh=sh, el=el: loft(bm, [(sh.lerp(el, 0.56), 0.205, 0.195), (sh.lerp(el, 0.68), 0.205, 0.195)],
+                                        seg=12, cap=(True, True)), SHIRT, armw, sub=1)                       # 소매 접은 단
     def hand(bm, hd=hd, sx=sx):
         blob(bm, hd, (0.16, 0.14, 0.19), 10, 8)                                 # 손바닥(벙어리장갑)
         blob(bm, hd + Vector((-sx * 0.12, -0.06, 0.05)), (0.07, 0.065, 0.09), 8, 6)  # 엄지 (몸 쪽·앞)
-    piece(hand, SKIN, W(f'hand.{s}'))
+    piece(hand, SKIN, W(f'hand.{s}'), group=f'arm{s}')
 
 # 머리(얼굴): 둥글고 아래가 살짝 넓은 점토 얼굴
 def headshape(bm):
@@ -185,7 +195,7 @@ def headshape(bm):
         if d.y < 0: v.co.y = HEAD_C.y + d.y * 0.92            # 얼굴 앞은 조금 평평
 piece(headshape, SKIN, W('head'))
 for sx in (-1, 1):
-    piece(lambda bm, sx=sx: blob(bm, (sx * 0.27, -0.6, 3.3), (0.07, 0.04, 0.1), 10, 8), EYE, W('head'))   # 눈 (세로 타원)
+    piece(lambda bm, sx=sx: blob(bm, (sx * 0.27, -0.6, 3.3), (0.07, 0.04, 0.1), 10, 8), EYE, W('head'), group=None)   # 눈 (세로 타원)
     piece(lambda bm, sx=sx: blob(bm, (sx * 0.77, 0.0, 3.3), (0.09, 0.13, 0.15), 8, 6), SKIN, W('head'))   # 귀
 piece(lambda bm: blob(bm, (0, -0.65, 3.17), (0.04, 0.03, 0.03), 8, 6), SKIN, W('head'), sub=0)             # 코
 
@@ -266,19 +276,52 @@ piece(lambda bm: loft(bm, [(Vector((0, 0.12, 3.9)), 0.32, 0.3), (BUN + Vector((0
       lambda p: {'head': 1 - smooth(4.0, 4.1, p[2]), 'hair': smooth(4.0, 4.1, p[2])})   # 끈 아래 모인 머리
 
 # ---------- 한 메시로 합치기 + 무게 ----------
-verts, faces, fmat, wts = [], [], [], []
-for vs, fs, mi, wf in PARTS:
-    o = len(verts)
-    verts += vs
-    faces += [tuple(i + o for i in f) for f in fs]
-    fmat += [mi] * len(fs)
-    for v in vs:
-        w = {k: x for k, x in wf(v).items() if x > 1e-3}
-        tot = sum(w.values()); wts.append({k: x / tot for k, x in w.items()})
+# 조각 사이가 이음매 없이 자연스럽게 이어지도록: 무리마다 복셀 리메시(한 덩어리 표면) → 부드럽게 → 면 줄이기.
+# 새 표면의 색·뼈 무게는 가장 가까운 원래 조각에서 가져오고, 무게는 이웃끼리 조금 섞어 관절이 부드럽게 굽게 함
+import numpy as np
+from mathutils.bvhtree import BVHTree
+VOXEL, KEEP = 0.02, {'body': 0.09, 'armR': 0.2, 'armL': 0.2}
+verts, faces, fmat, wts, vcol = [], [], [], [], []
+def emit(vs, fs, ms, ws, cs):
+    o = len(verts); verts.extend(vs); faces.extend(tuple(i + o for i in f) for f in fs); fmat.extend(ms); wts.extend(ws); vcol.extend(cs)
+def norm(w):
+    w = {k: x for k, x in w.items() if x > 1e-3}; t = sum(w.values()); return {k: x / t for k, x in w.items()}
+groups = {}
+for prt in PARTS: groups.setdefault(prt[4], []).append(prt)
+for g, parts in groups.items():
+    if g is None:
+        for vs, fs, mi, wf, _ in parts: emit(vs, fs, [1 if mi == MI['eye'] else 0] * len(fs), [norm(wf(v)) for v in vs], [COLOR[MLIST[mi].name]] * len(vs))
+        continue
+    sv, sf, owner = [], [], []
+    for k, (vs, fs, mi, wf, _) in enumerate(parts):
+        o = len(sv); sv += vs; sf += [tuple(i + o for i in f) for f in fs]; owner += [k] * len(fs)
+    sme = bpy.data.meshes.new('src'); sme.from_pydata(sv, [], sf); sme.update()
+    so = bpy.data.objects.new('src', sme); coll.objects.link(so)
+    m1 = so.modifiers.new('r', 'REMESH'); m1.mode = 'VOXEL'; m1.voxel_size = VOXEL
+    m2 = so.modifiers.new('s', 'LAPLACIANSMOOTH'); m2.lambda_factor = 0.6; m2.iterations = 6; m2.use_volume_preserve = True
+    m3 = so.modifiers.new('d', 'DECIMATE'); m3.ratio = KEEP[g]
+    ev = so.evaluated_get(bpy.context.evaluated_depsgraph_get()); rm = ev.to_mesh()
+    nv = [tuple(v.co) for v in rm.vertices]; nf = [tuple(p.vertices) for p in rm.polygons]
+    ev.to_mesh_clear(); bpy.data.objects.remove(so); bpy.data.meshes.remove(sme)
+    bvh = BVHTree.FromPolygons(sv, sf)
+    own_v = [owner[bvh.find_nearest(Vector(v))[2]] for v in nv]
+    names = sorted({k for v, k in zip(nv, own_v) for k in parts[k][3](v)})
+    Wm = np.zeros((len(nv), len(names)))
+    for i, (v, k) in enumerate(zip(nv, own_v)):
+        for bn, x in norm(parts[k][3](v)).items(): Wm[i, names.index(bn)] = x
+    # 이웃끼리 무게 섞기 (겨드랑이·허리·목처럼 녹아 붙은 곳이 찢어지지 않고 부드럽게 늘어나게)
+    ea = np.array([(f[j], f[(j + 1) % len(f)]) for f in nf for j in range(len(f))])
+    for _ in range(4):
+        acc = np.zeros_like(Wm); cnt = np.zeros(len(nv))
+        np.add.at(acc, ea[:, 0], Wm[ea[:, 1]]); np.add.at(cnt, ea[:, 0], 1)
+        Wm = 0.5 * Wm + 0.5 * acc / np.maximum(cnt, 1)[:, None]
+    emit(nv, nf, [0] * len(nf), [norm({names[j]: Wm[i, j] for j in range(len(names))}) for i in range(len(nv))], [COLOR[MLIST[parts[k][2]].name] for k in own_v])
 me = bpy.data.meshes.new('staffBody')
 me.from_pydata(verts, [], faces)
-for m in MLIST: me.materials.append(m)
+for m in (CLAY, GLOSS): me.materials.append(m)
 for p, mi in zip(me.polygons, fmat): p.material_index = mi; p.use_smooth = True
+ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')
+for i, c in enumerate(vcol): ca.data[i].color = (*c, 1)
 me.update()
 body = bpy.data.objects.new('staffBody', me); coll.objects.link(body)
 print('tris', sum(len(p.vertices) - 2 for p in me.polygons), 'verts', len(me.vertices))
@@ -299,7 +342,7 @@ bone('head', (0, 0, 2.66), (0, 0, 3.7), 'spine')
 bone('hair', (0, 0.14, 4.02), (0, 0.18, 4.7), 'head')
 for s, (sh, el, wr, hd) in ARM.items():
     bone(f'upperarm.{s}', sh, el, 'spine'); bone(f'forearm.{s}', el, wr, f'upperarm.{s}'); bone(f'hand.{s}', wr, hd - (wr - hd) * 0.3, f'forearm.{s}')
-for s, x in (('R', -0.3), ('L', 0.3)):
+for s, x in (('R', -0.33), ('L', 0.33)):
     bone(f'thigh.{s}', (x, 0, 1.72), (x, 0, KNEE_Z), 'hips'); bone(f'shin.{s}', (x, 0, KNEE_Z), (x, 0, 0.12), f'thigh.{s}')
 bpy.ops.object.mode_set(mode='OBJECT')
 BONES = [b.name for b in ad.bones]
@@ -307,7 +350,7 @@ for b in BONES:
     if b == 'root': continue
     g = body.vertex_groups.new(name=b)
 for i, w in enumerate(wts):
-    for k, x in w.items(): body.vertex_groups[k].add([i], x, 'REPLACE')
+    for k, x in sorted(w.items(), key=lambda kv: -kv[1])[:4]: body.vertex_groups[k].add([i], x, 'REPLACE')   # 한 점에 뼈 4개까지
 body.parent = rig
 md = body.modifiers.new('rig', 'ARMATURE'); md.object = rig
 
@@ -373,7 +416,7 @@ setpose({})
 
 bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, 'staff.glb'), export_format='GLB', use_selection=False,
                           export_apply=False, export_animations=True, export_animation_mode='NLA_TRACKS',
-                          export_yup=True, export_skins=True, export_def_bones=False, export_optimize_animation_size=True,
+                          export_yup=True, export_skins=True, export_vertex_color='ACTIVE', export_def_bones=False, export_optimize_animation_size=True,
                           export_force_sampling=True, export_frame_step=1)
 # 크기 줄이기 (750KB → 150KB): meshopt 압축 (페이지는 MeshoptDecoder로 읽음). npx가 없으면 그대로 둠
 import subprocess
