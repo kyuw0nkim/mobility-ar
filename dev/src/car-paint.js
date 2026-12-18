@@ -255,6 +255,47 @@ export function fillGaps(ctx, blank, box, clip, paper = paperColor(ctx)) {
   return filled;
 }
 
+// ── 가장자리 번지기 ──
+// 도안을 찍어 펼 때 종이가 휘거나 살짝 어긋나면(1~3mm) 실루엣 가장자리에서 그림 바깥 흰 종이가 잡혀
+// 3D 차의 아래(바퀴 덮개 밑)·위·앞뒤 모서리가 흰 띠로 보임. 가장자리 EDGE_IN mm 안쪽의 종이색 점과
+// 실루엣 바깥 EDGE_OUT mm를 안쪽에 칠한(인쇄된 회색 덮개 포함) 색으로 채움
+export const EDGE_IN = 4, EDGE_OUT = 5; // mm
+export function bleedEdges(ctx, box, sil, paper = paperColor(ctx)) {
+  const [x0, y0, x1, y1] = px(box, EDGE_OUT + 1), w = x1 - x0, h = y1 - y0, N = w * h;
+  const im = ctx.getImageData(x0, y0, w, h), S = im.data;
+  const cc = document.createElement('canvas'); cc.width = w; cc.height = h;
+  const c2 = cc.getContext('2d'); c2.translate(-x0, -y0); c2.fill(sil);
+  const A = c2.getImageData(0, 0, w, h).data;
+  const inside = new Uint8Array(N);
+  for (let i = 0; i < N; i++) inside[i] = A[i * 4 + 3] > 128 ? 1 : 0;
+  const dIn = edt(inside.map((v) => 1 - v), w, h), dOut = edt(inside, w, h);
+  const ri = (EDGE_IN * K) ** 2, ro = (EDGE_OUT * K) ** 2;
+  const Lp = lum(...paper), sp = paper[0] + paper[1] + paper[2] || 1;
+  const isPaper = (o) => {
+    const r = S[o], g = S[o + 1], b = S[o + 2];
+    if (lum(r, g, b) < 0.72 * Lp || chroma(r, g, b) - chroma(...paper) > 18) return false;
+    const t = r + g + b || 1;
+    return Math.max(Math.abs(r / t - paper[0] / sp), Math.abs(g / t - paper[1] / sp), Math.abs(b / t - paper[2] / sp)) < 0.045;
+  };
+  const col = new Float32Array(N * 3), wt = new Float32Array(N), todo = [];
+  for (let i = 0; i < N; i++) {
+    const o = i * 4;
+    if (!inside[i]) { if (dOut[i] <= ro) todo.push(i); continue; }
+    if (isPaper(o)) { if (dIn[i] <= ri) todo.push(i); continue; }
+    const l = lum(S[o], S[o + 1], S[o + 2]), a = l < 0.4 * Lp && chroma(S[o], S[o + 1], S[o + 2]) < 70 ? 0.05 : 1; // 테두리 선은 조금만
+    wt[i] = a; col[i * 3] = S[o] * a; col[i * 3 + 1] = S[o + 1] * a; col[i * 3 + 2] = S[o + 2] * a;
+  }
+  if (!todo.length) return 0;
+  const pp = pushPull(col, wt, w, h);
+  for (const i of todo) {
+    const a = pp.a[i]; if (a <= 0) continue;
+    const o = i * 4;
+    S[o] = pp.c[i * 3] / a; S[o + 1] = pp.c[i * 3 + 1] / a; S[o + 2] = pp.c[i * 3 + 2] / a;
+  }
+  ctx.putImageData(im, x0, y0);
+  return todo.length;
+}
+
 // 옆면에 예전 '차 이름이 들어갈 자리' 칸이 인쇄돼 있나: 칸 위·아래 테두리 줄에 주황 점선 점이 많으면 (점선이라 절반쯤)
 export function printedSlot(ctx, slot) {
   // 주황 점선(가는 선)은 칸 테두리 줄에만 있고 바로 바깥(2mm)에는 없음. 차를 노랑·주황으로 넓게 칠했으면 바깥도 같은 색이라 칸으로 보지 않음
@@ -387,6 +428,7 @@ export async function paintCar(vehicle, pages = {}) {
     const sil = silPath(s.silhouette);
     for (const h of s.hint) eraseHint(ec, h);
     if (blankExt) fillGaps(ec, blankExt, s.bbox, sil);
+    if (pages.ext) bleedEdges(ec, s.bbox, sil);
     ec.save(); ec.clip(sil);
     ec.fillStyle = roof;
     for (const r of s.roof) ec.fillRect(r[0] * K, r[1] * K, (r[2] - r[0]) * K, (r[3] - r[1]) * K);
