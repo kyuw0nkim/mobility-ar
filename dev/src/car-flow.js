@@ -12,19 +12,12 @@ import { makeDrawnCar, carEnvironment } from './car-model.js';
 import { disposeObject } from './scene.js';
 import { visit, researchOn } from './research.js'; // 연구용 관람 기록 (켜졌을 때만)
 import { keepCar } from './show-client.js';
+import { t, tx, bind, josa, vehicleName } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 const DET_W = 960; // 찾기용 축소 영상 폭
 const AUTO_FRAMES = 4; // 표식이 4개 이만큼 이어서 보이고 흔들림이 작으면 저절로 찍음
-const PAGE_NAME = { ext: '① 겉모습', int: '② 뒷모습과 실내' };
-// 받침에 따라 조사 고르기: josa('실내', '은', '는') → '실내는'. 받침 ㄹ이면 '로'(으로/로)
-const josa = (w, a, b) => {
-  const c = w.charCodeAt(w.length - 1) - 0xac00;
-  if (c < 0 || c > 11171) return a;
-  const jong = c % 28;
-  if (a === '으로') return jong && jong !== 8 ? a : b;
-  return jong ? a : b;
-};
+const PAGE_NAME = { ext: '① 겉모습', int: '② 뒷모습과 실내' }; // 한국어 (화면에는 t()로)
 export const DEFAULT_VEHICLE = 'taxi';
 const STEPS = ['겉모습', '뒷모습과 실내', '나만의 차 확인'];
 const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
@@ -33,7 +26,7 @@ export function stepperHtml(states) {
   return '<ol class="stepper">' + STEPS.map((label, i) => {
     const s = states[i];
     return `<li class="st ${s}"${s === 'current' ? ' aria-current="step"' : ''}><span class="st-dot">${s === 'done' ? CHECK : i + 1}</span>` +
-      `<span class="st-label"><small>${i + 1}단계</small>${label}</span>${s === 'done' ? '<span class="sr-only">(완료)</span>' : ''}</li>`;
+      `<span class="st-label"><small>${t('{n}단계', { n: i + 1 })}</small>${t(label)}</span>${s === 'done' ? `<span class="sr-only">${t('(완료)')}</span>` : ''}</li>`;
   }).join('') + '</ol>';
 }
 // 표식(종이 위 자리) → 작은 도안 그림의 모서리 번호 (0 왼쪽 위, 1 오른쪽 위, 2 오른쪽 아래, 3 왼쪽 아래)
@@ -53,9 +46,10 @@ export function createCarFlow({ getAR, onRun, onBack }) {
   const video = $('scanVideo'), overlay = $('scanOverlay');
 
   // 안내 카드: title = 무엇을 할지(크게), sub = 어떻게(작게)
-  const guide = (title, sub = '', ok = false) => {
-    if ($('scanGuide').textContent !== title) $('scanGuide').textContent = title;
-    if ($('scanSub').textContent !== sub) $('scanSub').textContent = sub;
+  // 한국어 문장 + vars를 넘기면 언어에 맞게 (언어를 바꾸면 떠 있는 안내도 바로 바뀜)
+  const guide = (title, sub = '', ok = false, vars) => {
+    tx('scanGuide', title, vars);
+    tx('scanSub', sub, vars);
     $('scanGuide').classList.toggle('ok', ok);
   };
   // 찾은 모서리 무늬를 작은 도안 그림·종이 자리에 표시
@@ -79,16 +73,18 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     const v = scan.vehicle && CAR_TEMPLATES[scan.vehicle];
     // 지금 할 단계: 아직 안 찍은 쪽 중 앞의 것 (순서는 상관없지만 ①부터 권함)
     const next = ['ext', 'int'].find((p) => !scan[p]);
-    $('scanSteps').innerHTML = stepperHtml([...['ext', 'int'].map((p) => (scan[p] ? 'done' : p === next ? 'current' : 'todo')), 'todo']);
+    const states = [...['ext', 'int'].map((p) => (scan[p] ? 'done' : p === next ? 'current' : 'todo')), 'todo'];
+    bind('scanSteps', () => stepperHtml(states), true);
     $('scanChip').hidden = !v;
-    $('scanChip').textContent = v ? `${v.name} 도안` : '';
-    $('scanSkip').textContent = captured().length ? '이 한 장으로 완성' : '도안 없이 기본 차로';
+    const vk = scan.vehicle;
+    if (v) tx('scanChip', '{car} 도안', { car: () => vehicleName(vk) }); else tx('scanChip', '');
+    tx('scanSkip', captured().length ? '이 한 장으로 완성' : '도안 없이 기본 차로');
   }
   const HOW = '네 모서리의 검은 무늬 4개가\n모두 보이게 비춰 주세요';
   function idleGuide() {
     const have = captured();
-    if (!have.length) guide('도안 한 장을 비춰 주세요', `${HOW}\n어느 장부터 해도 괜찮아요`);
-    else guide(`좋아요! 이제 ${PAGE_NAME[have[0] === 'ext' ? 'int' : 'ext']} 장을 비춰 주세요`, HOW, true);
+    if (!have.length) guide('도안 한 장을 비춰 주세요', '{how}\n어느 장부터 해도 괜찮아요', false, { how: () => t(HOW) });
+    else guide('좋아요! 이제 {page} 장을 비춰 주세요', HOW, true, { page: () => t(PAGE_NAME[have[0] === 'ext' ? 'int' : 'ext']) });
   }
 
   // ── 스캔 화면 ──
@@ -145,12 +141,14 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     showCorners(found.markers, n === 4 && ready);
     if (!n) { steady = 0; idleGuide(); return; }
     const already = scan[found.page] && scan.vehicle === found.vehicle;
-    const what = `${CAR_TEMPLATES[found.vehicle].name} ${PAGE_NAME[found.page]}`;
-    if (already) { steady = 0; guide(`${what}${josa(what, '은', '는')} 이미 찍었어요`, '다른 장을 비춰 주세요\n다시 찍으려면 [찍기]를 눌러요', true); return; }
+    const fv = found.vehicle, fp = found.page;
+    const what = () => `${vehicleName(fv)} ${t(PAGE_NAME[fp])}`;
+    const wv = (a, b) => ({ what, n, josa: () => josa(what(), a, b) });
+    if (already) { steady = 0; guide('{what}{josa} 이미 찍었어요', '다른 장을 비춰 주세요\n다시 찍으려면 [찍기]를 눌러요', true, wv('은', '는')); return; }
     if (n === 4 && ready && moved < vw * 0.012) steady++; else steady = 0;
-    if (n === 4) guide(`${what}${josa(what, '을', '를')} 찾았어요!`, steady ? '그대로 잠깐만 들고 있으면 저절로 찍혀요' : '흔들리지 않게 잠깐만 멈춰 주세요', true);
-    else if (n === 3) guide(`${what}: 무늬를 3개 찾았어요`, '하나 더 보이게 하거나 [찍기]를 눌러요', true);
-    else guide('네 모서리가 모두 보이게 비춰 주세요', `${what}: 무늬를 ${n}개 찾았어요 (4개 필요)\n종이를 조금 더 멀리 두고 비춰 보세요`);
+    if (n === 4) guide('{what}{josa} 찾았어요!', steady ? '그대로 잠깐만 들고 있으면 저절로 찍혀요' : '흔들리지 않게 잠깐만 멈춰 주세요', true, wv('을', '를'));
+    else if (n === 3) guide('{what}: 무늬를 3개 찾았어요', '하나 더 보이게 하거나 [찍기]를 눌러요', true, wv());
+    else guide('네 모서리가 모두 보이게 비춰 주세요', '{what}: 무늬를 {n}개 찾았어요 (4개 필요)\n종이를 조금 더 멀리 두고 비춰 보세요', false, wv());
     if (steady >= AUTO_FRAMES) capture();
   }
   function clearOverlay() { const ctx = overlay.getContext('2d'); ctx.clearRect(0, 0, overlay.width, overlay.height); }
@@ -205,7 +203,7 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     if (scan.vehicle && scan.vehicle !== vehicle) {
       visit.ev('switch');
       scan = { vehicle: null, ext: null, int: null };
-      guide(`${CAR_TEMPLATES[vehicle].name} 도안으로 새로 시작해요`, '', true);
+      guide('{car} 도안으로 새로 시작해요', '', true, { car: () => vehicleName(vehicle) });
     }
     scan.vehicle = vehicle; scan[page] = cv;
     showProgress();
@@ -233,11 +231,12 @@ export function createCarFlow({ getAR, onRun, onBack }) {
   let pv = null;
   function openPreview(scanned) {
     $('start').hidden = true; $('scan').hidden = true; $('preview').hidden = false;
-    const v = CAR_TEMPLATES[painted.vehicle];
+    const vk = painted.vehicle;
     visit.ev('preview', scanned ? 1 : 0);
-    $('previewTitle').textContent = scanned ? `나만의 ${v.name} 완성!` : `기본 ${v.name}${josa(v.name, '으로', '로')} 달려요`;
-    $('goMsg').textContent = '';
-    $('previewSteps').innerHTML = stepperHtml([scan.ext ? 'done' : 'todo', scan.int ? 'done' : 'todo', 'current']);
+    tx('previewTitle', scanned ? '나만의 {car} 완성!' : '기본 {car}{josa} 달려요', { car: () => vehicleName(vk), josa: () => josa(vehicleName(vk), '으로', '로') });
+    tx('goMsg', '');
+    const states = [scan.ext ? 'done' : 'todo', scan.int ? 'done' : 'todo', 'current'];
+    bind('previewSteps', () => stepperHtml(states), true);
     for (const p of ['ext', 'int']) {
       const c = $(p === 'ext' ? 'previewFlat' : 'previewFlat2');
       c.width = 420; c.height = 594;
@@ -307,7 +306,7 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     } catch (e) { /* 그림을 못 남겨도 계속 */ }
     stopPreview3D();
   }
-  function setInsideButton() { $('btnInside').textContent = pv && pv.target > 0.5 ? '지붕 닫기' : '안쪽 보기'; }
+  function setInsideButton() { tx('btnInside', pv && pv.target > 0.5 ? '지붕 닫기' : '안쪽 보기'); }
   function closePreview() { stopPreview3D(); $('previewCanvas').parentElement.style.background = ''; $('preview').hidden = true; }
 
   // ── 버튼 ──

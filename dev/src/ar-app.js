@@ -28,6 +28,7 @@ import { XRPairMapper } from './xr-mapper.js';
 import { createAdminGate } from './admin.js';
 import { showAvailable, sendCar, carPageUrl, qrSvg, deviceId } from './show-client.js';
 import { visit, researchOn } from './research.js';
+import { t as tr, tx, bind, setLang, getLang, wireLangSwitch, vehicleName } from './i18n.js';
 import { carSnapshot } from './car-snapshot.js';
 import { CAR_TEMPLATES } from './car-templates.js';
 import { DepthOcclusion, DEPTH_REQUEST, hideDepthFromThree } from './occlusion.js';
@@ -158,15 +159,15 @@ function bragTimer(ms) { clearTimeout(brag && brag.timer); if (brag) brag.timer 
 function openBrag(snap) {
   brag = { snap, sending: false, timer: 0, id: null };
   const v = CAR_TEMPLATES[snap.vehicle];
-  $('bragTitle').textContent = `나만의 ${v ? v.name : '차'}, 멋지게 달렸어요!`;
+  tx('bragTitle', '나만의 {car}, 멋지게 달렸어요!', { car: () => (v ? vehicleName(snap.vehicle) : tr('차')) });
   try { $('bragShot').src = carSnapshot(snap.painted); } catch (e) { $('bragShot').removeAttribute('src'); }
   const nm = snap.painted.nameCanvas;
   $('bragName').hidden = !nm;
   if (nm) $('bragName').src = nm.toDataURL('image/png');
   $('bragAsk').hidden = false; $('bragDone').hidden = true;
-  $('bragMsg').textContent = '';
+  tx('bragMsg', '');
   visit.ev('brag');
-  $('btnBrag').disabled = false; $('btnBrag').textContent = '내 차 자랑하기';
+  $('btnBrag').disabled = false; tx('btnBrag', '내 차 자랑하기');
   $('brag').hidden = false;
   bragTimer(BRAG_IDLE_MS);
 }
@@ -179,13 +180,14 @@ function closeBrag(reason = 'close') {
   $('bragShot').removeAttribute('src');
   $('bragQr').innerHTML = '';
   if (!session) $('start').hidden = false;
+  setLang('ko'); // 다음 관람객은 한국어로 시작
 }
 $('btnBrag').onclick = async () => {
   if (!brag || brag.sending) return;
   const b = brag;
   b.sending = true;
-  $('btnBrag').disabled = true; $('btnBrag').textContent = '보내는 중…';
-  $('bragMsg').textContent = '';
+  $('btnBrag').disabled = true; tx('btnBrag', '보내는 중…');
+  tx('bragMsg', '');
   bragTimer(BRAG_IDLE_MS);
   visit.ev('send');
   try {
@@ -195,16 +197,16 @@ $('btnBrag').onclick = async () => {
     if (brag !== b) return;
     b.id = r.id;
     visit.set('car', r.id); visit.ev('sent');
-    $('bragQr').innerHTML = qrSvg(carPageUrl(r.id));
-    $('bragKeep').textContent = `${r.keepDays || 7}일 동안 볼 수 있어요`;
+    $('bragQr').innerHTML = qrSvg(carPageUrl(r.id) + (getLang() === 'en' ? '&lang=en' : '')); // 영어로 본 관람객은 집에서 보기도 영어
+    tx('bragKeep', '{n}일 동안 볼 수 있어요', { n: r.keepDays || 7 });
     $('bragAsk').hidden = true; $('bragDone').hidden = false;
     bragTimer(BRAG_DONE_MS);
   } catch (e) {
     if (brag !== b) return;
     b.sending = false;
     visit.count('sendFail');
-    $('btnBrag').disabled = false; $('btnBrag').textContent = '다시 보내기';
-    $('bragMsg').textContent = e && e.status === 429 ? '잠깐 뒤에 다시 눌러 주세요.' : '지금은 보내지 못했어요. 다시 눌러 보고, 안 되면 직원에게 알려 주세요.';
+    $('btnBrag').disabled = false; tx('btnBrag', '다시 보내기');
+    tx('bragMsg', e && e.status === 429 ? '잠깐 뒤에 다시 눌러 주세요.' : '지금은 보내지 못했어요. 다시 눌러 보고, 안 되면 직원에게 알려 주세요.');
   }
 };
 $('btnBragHome').onclick = () => closeBrag('skip');
@@ -384,15 +386,15 @@ function describeMap() {
 }
 async function checkSupport() {
   describeMap();
-  if (!AR) { $('startMsg').textContent = '표식을 알아보는 기능을 불러오지 못했어요.\n새로 고침해 보고, 그래도 안 되면 직원에게 알려 주세요.'; return; }
-  if (!window.isSecureContext) { $('startMsg').textContent = 'https로 시작하는 주소에서 열어야 AR을 쓸 수 있어요.'; return; }
+  if (!AR) { tx('startMsg', '표식을 알아보는 기능을 불러오지 못했어요.\n새로 고침해 보고, 그래도 안 되면 직원에게 알려 주세요.'); return; }
+  if (!window.isSecureContext) { tx('startMsg', 'https로 시작하는 주소에서 열어야 AR을 쓸 수 있어요.'); return; }
   let ok = false;
   try { ok = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-ar'); } catch (e) { /* 아래 */ }
   if (!ok) {
-    $('startMsg').textContent = '이 기기에서는 AR을 쓸 수 없어요.\n갤럭시 태블릿의 Chrome에서 열어 주세요.';
+    tx('startMsg', '이 기기에서는 AR을 쓸 수 없어요.\n갤럭시 태블릿의 Chrome에서 열어 주세요.');
     return;
   }
-  $('startMsg').textContent = cfg.pathStale ? '아직 자동차가 달릴 길이 준비되지 않았어요. 직원에게 알려 주세요.' : '';
+  tx('startMsg', cfg.pathStale ? '아직 자동차가 달릴 길이 준비되지 않았어요. 직원에게 알려 주세요.' : '');
   setStartButton('idle');
 }
 
@@ -404,32 +406,32 @@ const COOLDOWN = 1500; // AR을 끝낸 직후 바로 다시 누르면 ARCore가 
 function setStartButton(state, label) {
   startState = state;
   $('btnStart').disabled = state !== 'idle';
-  $('btnStart').textContent = label || '시작하기';
+  tx('btnStart', label || '시작하기');
   $('btnGo').disabled = state !== 'idle';
-  $('btnGo').textContent = label || '이 차로 달리기';
+  tx('btnGo', label || '이 차로 달리기');
 }
-function startFailed(msg) {
+function startFailed(msg, extra = '') { // msg: 한국어 문장 (영어면 t로 바꿈), extra: 관리자용 덧붙임
   visit.ev('arFail');
-  $('startMsg').textContent = msg;
-  $('goMsg').textContent = msg;
+  bind('startMsg', () => tr(msg) + extra);
+  bind('goMsg', () => tr(msg) + extra);
   setStartButton('idle');
   if (carFlow) carFlow.resume();
-  runLog.startNote(msg);
+  runLog.startNote(msg + extra);
 }
 // 세션 요청 이유를 사람이 읽을 말로
 function startErrorText(e) {
   const n = e && e.name;
   if (n === 'InvalidStateError') return '앞서 쓰던 AR을 정리하고 있어요. 잠시 뒤 다시 눌러 주세요.';
   if (n === 'NotAllowedError' || n === 'SecurityError') return '카메라를 쓸 수 있게 허용해 주세요.\n다시 누른 뒤 권한을 묻는 창이 뜨면 [허용]을 눌러요.';
-  if (n === 'NotSupportedError') return '이 기기에서는 AR을 시작할 수 없어요. 직원에게 알려 주세요.' + (gate.on ? ' (ARCore 확인 필요)' : '');
-  return 'AR을 시작하지 못했어요. 다시 눌러 주세요.' + (gate.on && e && e.message ? ` (${e.message})` : '');
+  if (n === 'NotSupportedError') return ['이 기기에서는 AR을 시작할 수 없어요. 직원에게 알려 주세요.', gate.on ? ' (ARCore 확인 필요)' : ''];
+  return ['AR을 시작하지 못했어요. 다시 눌러 주세요.', gate.on && e && e.message ? ` (${e.message})` : ''];
 }
 async function startAR() {
   if (startState !== 'idle' || session) return;
   const my = ++startAttempt;
   setStartButton('starting', 'AR 시작 중…');
-  $('startMsg').textContent = '';
-  $('goMsg').textContent = '';
+  tx('startMsg', '');
+  tx('goMsg', '');
   const t0 = performance.now();
   runLog.startNote(null);
   // 미리보기 3D의 GPU 연결을 AR 세션을 요청하기 전에 돌려줌 (버튼을 누른 바로 그 순간이라 세션 요청은 그대로 가능)
@@ -448,7 +450,7 @@ async function startAR() {
     await openSession(my);
   } catch (e) {
     clearTimeout(timer);
-    if (startAttempt === my) startFailed(startErrorText(e));
+    if (startAttempt === my) startFailed(...[].concat(startErrorText(e)));
     return;
   }
   clearTimeout(timer);
@@ -465,8 +467,8 @@ async function startAR() {
     const s2 = session;
     try { s2.end(); } catch (e2) { /* 무시 */ }
     const lost = glLost || renderer.getContext().isContextLost();
-    startFailed((lost ? '화면을 다시 준비하고 있어요. 잠시 뒤 다시 눌러 주세요.' : 'AR을 준비하다 문제가 생겼어요. 다시 눌러 주세요.') +
-      (gate.on ? ` (${(e && (e.message || e.name)) || e})` : ''));
+    startFailed(lost ? '화면을 다시 준비하고 있어요. 잠시 뒤 다시 눌러 주세요.' : 'AR을 준비하다 문제가 생겼어요. 다시 눌러 주세요.',
+      gate.on ? ` (${(e && (e.message || e.name)) || e})` : '');
   }
 }
 // 세션 요청은 버튼을 누른 직후(사용자 동작 안)에 한 번에: 깊이 인식은 선택 기능이라 지원 안 하는 기기는 그냥 빠진다.
@@ -579,7 +581,7 @@ function onEnd() {
   const snap = carFlow && carFlow.snapshot();
   visit.ev('arEnd');
   if (snap && showOK) openBrag(snap);
-  else { $('start').hidden = false; visit.end(snap ? 'noServer' : 'defaultCar'); }
+  else { $('start').hidden = false; visit.end(snap ? 'noServer' : 'defaultCar'); setLang('ko'); } // 다음 관람객은 한국어로 시작
   // 다음 관람객은 새 도안으로 (기본 차로 돌려 둠)
   if (carFlow) { carFlow.reset(); replaceCar(); }
   // 방금 끝난 AR을 ARCore가 정리할 시간 (바로 누르면 요청이 멈추거나 거절됨)
@@ -1045,14 +1047,14 @@ function updateHud(t) {
   let msg, ok = false;
   if (!gate.on) {
     // 관람객 안내
-    if (trackingPoor) msg = '태블릿을 조금 더 천천히 움직여 주세요';
-    else if (!fuser.ready) msg = mapPairable() ? '도로 가장자리의 검은 네모 표식 2개가 함께 보이게 화면에 담아 주세요. 알아보면 내 차가 나타나요' : '도로 가장자리의 검은 네모 표식을 화면에 담아 주세요. 알아보면 내 차가 나타나요';
-    else if (cfg.pathStale) msg = '아직 준비 중이에요. 직원에게 알려 주세요';
-    else if (SHOW_BARRICADE && barricade && controller.state === 'stop') { msg = '바리케이드 앞에서 멈췄어요. 바리케이드를 치우면 다시 출발해요'; ok = true; }
-    else if (SHOW_BARRICADE && barricade && controller.state === 'brake') { msg = '바리케이드를 알아보고 속도를 줄이고 있어요'; ok = true; }
-    else if (markerHint(now)) msg = '차가 길에서 벗어나 보이면 도로 가장자리의 검은 네모 표식을 잠깐 비춰 주세요';
-    else if (!fuser.result.multi && mapPairable()) { msg = '조금 뒤로 물러나 검은 네모 표식 2개가 함께 보이게 비추면 차가 더 정확히 달려요'; ok = true; }
-    else { msg = SHOW_BARRICADE ? '자율주행차가 달리고 있어요. 길 위에 바리케이드를 세워 보세요' : '자율주행차가 달리고 있어요'; ok = true; }
+    if (trackingPoor) msg = tr('태블릿을 조금 더 천천히 움직여 주세요');
+    else if (!fuser.ready) msg = mapPairable() ? tr('도로 가장자리의 검은 네모 표식 2개가 함께 보이게 화면에 담아 주세요. 알아보면 내 차가 나타나요') : tr('도로 가장자리의 검은 네모 표식을 화면에 담아 주세요. 알아보면 내 차가 나타나요');
+    else if (cfg.pathStale) msg = tr('아직 준비 중이에요. 직원에게 알려 주세요');
+    else if (SHOW_BARRICADE && barricade && controller.state === 'stop') { msg = tr('바리케이드 앞에서 멈췄어요. 바리케이드를 치우면 다시 출발해요'); ok = true; }
+    else if (SHOW_BARRICADE && barricade && controller.state === 'brake') { msg = tr('바리케이드를 알아보고 속도를 줄이고 있어요'); ok = true; }
+    else if (markerHint(now)) msg = tr('차가 길에서 벗어나 보이면 도로 가장자리의 검은 네모 표식을 잠깐 비춰 주세요');
+    else if (!fuser.result.multi && mapPairable()) { msg = tr('조금 뒤로 물러나 검은 네모 표식 2개가 함께 보이게 비추면 차가 더 정확히 달려요'); ok = true; }
+    else { msg = SHOW_BARRICADE ? tr('자율주행차가 달리고 있어요. 길 위에 바리케이드를 세워 보세요') : tr('자율주행차가 달리고 있어요'); ok = true; }
   } else if (mapping.active) {
     const st = mapping.mapper.status();
     const one = mapping.mapper.lastCount === 1;
@@ -1089,9 +1091,9 @@ carFlow = createCarFlow({ getAR: () => AR, onRun: () => runFromPreview(), onBack
 function showArIntro() {
   if (gate.on) return;
   const two = mapPairable();
-  $('arIntroTitle').textContent = two ? '검은 네모 표식 2개를 함께 비춰 주세요' : '검은 네모 표식을 비춰 주세요';
-  $('arIntroSub').innerHTML = two ? '도로 가장자리에 붙은 검은 네모 표식 2개가<br>화면에 같이 들어오게 담아요. 알아보면 내 차가 나타나요.'
-    : '도로 가장자리에 붙은 검은 네모 표식을<br>화면에 담아요. 알아보면 내 차가 나타나요.';
+  tx('arIntroTitle', two ? '검은 네모 표식 2개를 함께 비춰 주세요' : '검은 네모 표식을 비춰 주세요');
+  tx('arIntroSub', two ? '도로 가장자리에 붙은 검은 네모 표식 2개가<br>화면에 같이 들어오게 담아요. 알아보면 내 차가 나타나요.'
+    : '도로 가장자리에 붙은 검은 네모 표식을<br>화면에 담아요. 알아보면 내 차가 나타나요.', null, true);
   document.querySelector('.ar-intro-pic').classList.toggle('one', !two);
   $('arIntro').hidden = false;
 }
@@ -1106,7 +1108,7 @@ function syncRotate() {
   const ready = !portraitMq.matches;
   $('rotate').classList.toggle('rotate-ready', ready);
   $('btnRotateGo').disabled = !ready;
-  $('rotateTitle').textContent = ready ? '좋아요! 이제 달려 볼까요?' : '태블릿을 가로로 돌려 주세요';
+  tx('rotateTitle', ready ? '좋아요! 이제 달려 볼까요?' : '태블릿을 가로로 돌려 주세요');
 }
 function closeRotate() {
   $('rotate').hidden = true;
@@ -1121,16 +1123,18 @@ function runFromPreview() {
 }
 $('btnRotateGo').onclick = () => { visit.ev('rotateGo'); closeRotate(); startAR(); };
 $('btnRotateStay').onclick = () => { visit.ev('rotateStay'); closeRotate(); startAR(); };
+// 첫 화면 오른쪽 위 [KOR | ENG]: 관람객 화면 글을 바꿈 (관람 중 바꾸면 연구용 기록에도 남김)
+wireLangSwitch((l) => { visit.set('lang', l); visit.ev('lang', l); });
 // 관람 한 번의 시작 (관리자 모드에서 하는 직원 시험은 기록하지 않음)
 $('btnStart').onclick = () => {
-  if (!gate.on) visit.begin(window.__raimSkipScan ? 'skip' : 'scan', { lite: LITE });
+  if (!gate.on) visit.begin(window.__raimSkipScan ? 'skip' : 'scan', { lite: LITE, lang: getLang() });
   return window.__raimSkipScan ? startAR() : carFlow.open();
 };
 $('btnExit').onclick = () => { if (session) session.end(); };
 $('btnClear').onclick = () => { barTracker.clear(); barricade = null; flash('바리케이드를 해제했어요', 1500); };
 $('btnRealign').onclick = () => { resetAlign(); roadTracker.reset(); flash('위치를 다시 맞춰요. 도로 마커를 비춰 주세요'); };
 // 관람객: 위치 다시 맞추기 (기억 중인 바리케이드도 지움)
-$('btnRealignV').onclick = () => { visit.count('realign'); resetAlign(); roadTracker.reset(); barTracker.clear(); barricade = null; flash('위치를 다시 맞출게요. 도로 가장자리의 검은 네모 표식 2개가 함께 보이게 비춰 주세요', 2500); };
+$('btnRealignV').onclick = () => { visit.count('realign'); resetAlign(); roadTracker.reset(); barTracker.clear(); barricade = null; flash(tr('위치를 다시 맞출게요. 도로 가장자리의 검은 네모 표식 2개가 함께 보이게 비춰 주세요'), 2500); };
 
 // ---------- 관람 모드 / 관리자 모드 ----------
 // 관람객: 시작 → AR → 정해진 경로로 차가 달리는 걸 봄. 설정(⚙) → 암호 → 관리자 모드(지도와 경로·차 크기·속도·높이 조정)
