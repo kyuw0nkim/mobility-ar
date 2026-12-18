@@ -54,7 +54,7 @@ export function visitRow(v, center, homeBy, showBy) {
   const pm = poseMetrics(v, center);
   const home = (v.car && homeBy.get(v.car)) || [];
   const row = {
-    sid: v.sid, start_kst: kst(v.at), dev: v.dev, how: v.how, lite: v.lite, own: v.own, vehicle: v.vehicle, pages: v.pages,
+    sid: v.sid, start_kst: kst(v.at), dev: v.dev, how: v.how, lite: v.lite, lang: v.lang || 'ko', own: v.own, vehicle: v.vehicle, pages: v.pages,
     dur_s: v.dur, end_reason: end ? end[2] : '',
     ...Object.fromEntries(FIRST.map((n) => [`t_${n}`, first(n)])),
     t_page2: pages[1] ? pages[1][1] : '',

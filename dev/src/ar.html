@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" data-lang-root>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -31,6 +31,13 @@
   #aim::before { left:31px; top:0; width:2px; height:64px; }
   #aim::after { top:31px; left:0; height:2px; width:64px; }
   #aim i { position:absolute; left:24px; top:24px; width:16px; height:16px; border:2px solid #ff00aa; border-radius:50%; background:rgba(255,255,255,.15); }
+  /* 첫 화면 오른쪽 위 언어 고르기 [KOR | ENG] */
+  .lang-switch { display: flex; padding: 4px; gap: 2px; border-radius: 999px; }
+  .lang-switch button { min-width: 64px; min-height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--fg-2);
+    font: inherit; font-weight: 750; font-size: 1rem; letter-spacing: .04em; cursor: pointer; touch-action: manipulation; }
+  .lang-switch button[aria-pressed="true"] { background: var(--c-301); color: #fff; }
+  .lang-switch button:focus-visible { outline: 3px solid var(--c-311); outline-offset: 2px; }
+  @media (max-width: 599px) { .lang-switch button { min-width: 52px; min-height: 38px; padding: 0 10px; font-size: .9rem; } }
   /* 시작 화면 제목 */
   .start-title { font-size: clamp(2.6rem, 7vw, 4.6rem); font-weight: 850; letter-spacing: -0.04em; color: var(--c-301); margin: 0 0 18px; text-align: center;
     text-shadow: 0 2px 24px rgba(255,255,255,.9); }
@@ -226,11 +233,12 @@
 <canvas id="three"></canvas>
 
 <!-- ───── 시작 화면 ───── -->
-<div id="start" class="start-screen" lang="ko">
+<div id="start" class="start-screen" lang="ko" data-lang-root>
   <div class="room-bg"></div>
   <header class="topbar">
     <span></span>
     <div class="topbar-right">
+      <div class="lang-switch glass solid" role="group" aria-label="언어 / Language"><button type="button" data-set-lang="ko" aria-pressed="true" lang="ko" title="한국어">KOR</button><button type="button" data-set-lang="en" aria-pressed="false" lang="en" title="English">ENG</button></div>
       <span class="version-tag" id="versionTag"></span>
       <span class="admin-badge admin-only">관리자 모드</span>
       <button class="btn ghost round" id="btnGear" aria-label="직원용 설정" title="직원용 설정"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1.03z"/></svg></button>
@@ -239,20 +247,20 @@
   <main class="start-main">
     <!-- 관람객: 버튼 하나. 누르면 바로 AR 시작 -->
     <section class="start-solo">
-      <h1 class="start-title">도로 위의 상상</h1>
-      <p class="start-lead visitor-only">내가 색칠한 자동차가 눈앞의 도로를 스스로 달려요</p>
+      <h1 class="start-title" data-en="Imagination on the Road">도로 위의 상상</h1>
+      <p class="start-lead visitor-only" data-en="The car I colored drives itself on the road in front of me">내가 색칠한 자동차가 눈앞의 도로를 스스로 달려요</p>
       <button class="btn primary start-btn" id="btnStart" disabled>시작하기</button>
       <p class="start-msg" id="startMsg" aria-live="polite"></p>
-      <ol class="how visitor-only" aria-label="이렇게 해요">
-        <li class="glass"><div class="how-head"><span class="how-num" aria-hidden="true">1</span><h2>도안 찍기</h2>
+      <ol class="how visitor-only" aria-label="이렇게 해요" data-en-label="How it works">
+        <li class="glass"><div class="how-head"><span class="how-num" aria-hidden="true">1</span><h2 data-en="Scan your sheet">도안 찍기</h2>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></div>
-          <p>색칠한 도안을 카메라에 비춰요. 네 모서리의 검은 무늬가 다 보이면 저절로 찍혀요.</p></li>
-        <li class="glass"><div class="how-head"><span class="how-num" aria-hidden="true">2</span><h2>내 차 확인</h2>
+          <p data-en="Show your colored sheet to the camera. When all four black corner patterns are visible, it snaps by itself.">색칠한 도안을 카메라에 비춰요. 네 모서리의 검은 무늬가 다 보이면 저절로 찍혀요.</p></li>
+        <li class="glass"><div class="how-head"><span class="how-num" aria-hidden="true">2</span><h2 data-en="Check your car">내 차 확인</h2>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 15l2-5a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 5v3H3z"/><circle cx="7.5" cy="18" r="1.6"/><circle cx="16.5" cy="18" r="1.6"/></svg></div>
-          <p>내 그림이 입혀진 3D 자동차가 나와요. 마음에 들면 [이 차로 달리기]를 눌러요.</p></li>
-        <li class="glass"><div class="how-head"><span class="how-num" aria-hidden="true">3</span><h2>도로에서 달리기</h2>
+          <p data-en="A 3D car wearing your drawing appears. If you like it, tap [Drive this car].">내 그림이 입혀진 3D 자동차가 나와요. 마음에 들면 [이 차로 달리기]를 눌러요.</p></li>
+        <li class="glass"><div class="how-head"><span class="how-num" aria-hidden="true">3</span><h2 data-en="Drive on the road">도로에서 달리기</h2>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3L5 21M16 3l3 18M12 4v3M12 11v3M12 18v2"/></svg></div>
-          <p>태블릿으로 도로를 비춰서 내 차를 찾아보세요!</p></li>
+          <p data-en="Point the tablet at the road and find your car!">태블릿으로 도로를 비춰서 내 차를 찾아보세요!</p></li>
       </ol>
     </section>
     <section class="admin-card glass admin-only" id="adminStart">
@@ -277,13 +285,13 @@
 </div>
 
 <!-- ───── 도안 스캔 (카메라) ───── -->
-<div id="scan" class="scan-screen" hidden lang="ko">
+<div id="scan" class="scan-screen" hidden lang="ko" data-lang-root>
   <video id="scanVideo" playsinline muted autoplay></video>
   <canvas id="scanOverlay"></canvas>
   <div class="scan-frame" id="scanFrame" aria-hidden="true"></div>
   <header class="scan-top">
-    <button class="btn ghost small" id="scanBack">처음 화면</button>
-    <nav class="stepper-wrap glass solid" id="scanSteps" aria-label="진행 단계"></nav>
+    <button class="btn ghost small" id="scanBack" data-en="Home">처음 화면</button>
+    <nav class="stepper-wrap glass solid" id="scanSteps" aria-label="진행 단계" data-en-label="Progress"></nav>
     <span></span>
   </header>
   <section class="scan-card glass solid" aria-live="polite">
@@ -306,55 +314,55 @@
   </section>
   <div class="scan-bottom">
     <span></span>
-    <div class="shot-wrap"><button class="scan-shot" id="scanShot" disabled aria-label="찍기"></button><span class="shot-label" aria-hidden="true">찍기</span></div>
+    <div class="shot-wrap"><button class="scan-shot" id="scanShot" disabled aria-label="찍기" data-en-label="Snap"></button><span class="shot-label" aria-hidden="true" data-en="Snap">찍기</span></div>
     <button class="btn ghost" id="scanSkip">도안 없이 기본 차로</button>
   </div>
 </div>
 
 <!-- ───── 달리기 끝: 내 차 자랑하기 (모니터로 보내기) ───── -->
-<div id="brag" class="brag-screen" hidden lang="ko">
+<div id="brag" class="brag-screen" hidden lang="ko" data-lang-root>
   <div class="room-bg"></div>
   <main class="brag-main">
-    <div class="brag-car glass"><img id="bragShot" alt="내가 만든 차"><img id="bragName" class="brag-name" alt="" hidden></div>
+    <div class="brag-car glass"><img id="bragShot" alt="내가 만든 차" data-en-label="The car I made"><img id="bragName" class="brag-name" alt="" hidden></div>
     <section class="brag-side">
-      <p class="brag-kicker">달리기 끝!</p>
+      <p class="brag-kicker" data-en="Finished driving!">달리기 끝!</p>
       <h2 class="preview-title" id="bragTitle">멋지게 달렸어요!</h2>
       <div id="bragAsk" class="brag-block">
-        <p class="brag-lead">내 차를 <b>큰 화면</b>에 보여 줄까요?<br>다른 친구들의 차와 함께 도시를 달려요.</p>
+        <p class="brag-lead" data-en="Show your car on the <b>big screen</b>?<br>It will drive around the city with other friends' cars.">내 차를 <b>큰 화면</b>에 보여 줄까요?<br>다른 친구들의 차와 함께 도시를 달려요.</p>
         <button class="btn primary xl" id="btnBrag">내 차 자랑하기</button>
-        <button class="btn ghost lg" id="btnBragHome">그냥 끝내기</button>
+        <button class="btn ghost lg" id="btnBragHome" data-en="Just finish">그냥 끝내기</button>
         <p class="start-msg" id="bragMsg" aria-live="polite"></p>
       </div>
       <div id="bragDone" class="brag-block" hidden>
-        <p class="brag-lead"><b>큰 화면을 봐요!</b> 곧 내 차가 나타나요.</p>
-        <div class="brag-qr glass solid"><div id="bragQr" class="qr"></div><p><b>집에서도 보기</b><br>부모님 휴대폰 카메라로<br>이 그림을 찍어 보세요<br><span class="muted" id="bragKeep">7일 동안 볼 수 있어요</span></p></div>
-        <button class="btn primary lg" id="btnBragDone">처음으로</button>
+        <p class="brag-lead" data-en="<b>Look at the big screen!</b> Your car will appear soon."><b>큰 화면을 봐요!</b> 곧 내 차가 나타나요.</p>
+        <div class="brag-qr glass solid"><div id="bragQr" class="qr"></div><p><b data-en="See it at home">집에서도 보기</b><br><span data-en="Scan this code with<br>a parent's phone camera">부모님 휴대폰 카메라로<br>이 그림을 찍어 보세요</span><br><span class="muted" id="bragKeep">7일 동안 볼 수 있어요</span></p></div>
+        <button class="btn primary lg" id="btnBragDone" data-en="Back to start">처음으로</button>
       </div>
     </section>
   </main>
 </div>
 
 <!-- ───── 나만의 차 미리보기 ───── -->
-<div id="preview" class="preview-screen" hidden lang="ko">
+<div id="preview" class="preview-screen" hidden lang="ko" data-lang-root>
   <div class="room-bg"></div>
   <header class="preview-top">
-    <button class="btn ghost small" id="previewBack">처음 화면</button>
-    <nav class="stepper-wrap glass solid" id="previewSteps" aria-label="진행 단계"></nav>
+    <button class="btn ghost small" id="previewBack" data-en="Home">처음 화면</button>
+    <nav class="stepper-wrap glass solid" id="previewSteps" aria-label="진행 단계" data-en-label="Progress"></nav>
     <span></span>
   </header>
   <main class="preview-main">
     <div class="preview-3d glass"><canvas id="previewCanvas"></canvas></div>
     <aside class="preview-side">
       <h2 id="previewTitle" class="preview-title">나만의 차가 완성됐어요!</h2>
-      <div id="previewFlatWrap" class="preview-flat glass"><div class="flats"><canvas id="previewFlat"></canvas><canvas id="previewFlat2"></canvas></div><p class="muted">찍은 도안</p></div>
-      <ol class="preview-next glass" aria-label="이제 이렇게 해요">
-        <li><div><h3>[이 차로 달리기]를 눌러요</h3>카메라가 켜져요. 권한을 묻는 창이 뜨면 [허용]을 눌러 주세요.</div></li>
-        <li><div><h3>도로 가장자리의 검은 네모 표식을 비춰요</h3>표식을 알아보면 도로 위에 내 차가 나타나 달리기 시작해요.</div></li>
-        <li><div><h3>태블릿을 차에 가까이 가져가 봐요</h3>지붕이 사라지고 차 안이 보여요. [안쪽 보기]로 미리 볼 수 있어요.</div></li>
+      <div id="previewFlatWrap" class="preview-flat glass"><div class="flats"><canvas id="previewFlat"></canvas><canvas id="previewFlat2"></canvas></div><p class="muted" data-en="Your scanned sheets">찍은 도안</p></div>
+      <ol class="preview-next glass" aria-label="이제 이렇게 해요" data-en-label="What to do next">
+        <li><div data-en="<h3>Tap [Drive this car]</h3>The camera turns on. If asked, tap [Allow]."><h3>[이 차로 달리기]를 눌러요</h3>카메라가 켜져요. 권한을 묻는 창이 뜨면 [허용]을 눌러 주세요.</div></li>
+        <li><div data-en="<h3>Find the black square markers</h3>Point at the markers on the road edge and your car appears."><h3>도로 가장자리의 검은 네모 표식을 비춰요</h3>표식을 알아보면 도로 위에 내 차가 나타나 달리기 시작해요.</div></li>
+        <li><div data-en="<h3>Bring the tablet close</h3>The roof opens so you can see inside. Try [Look inside]."><h3>태블릿을 차에 가까이 가져가 봐요</h3>지붕이 사라지고 차 안이 보여요. [안쪽 보기]로 미리 볼 수 있어요.</div></li>
       </ol>
       <div class="preview-buttons">
         <button class="btn ghost lg" id="btnInside">안쪽 보기</button>
-        <button class="btn ghost lg" id="btnRescan">다시 찍기</button>
+        <button class="btn ghost lg" id="btnRescan" data-en="Scan again">다시 찍기</button>
       </div>
       <button class="btn primary xl" id="btnGo" disabled>이 차로 달리기</button>
       <p class="start-msg" id="goMsg" aria-live="polite"></p>
@@ -363,18 +371,18 @@
 </div>
 
 <!-- ───── 달리기 전: 가로로 돌리기 ───── -->
-<div id="rotate" class="modal-backdrop" hidden lang="ko">
+<div id="rotate" class="modal-backdrop" hidden lang="ko" data-lang-root>
   <div class="rotate-card glass solid" role="dialog" aria-labelledby="rotateTitle">
     <div class="rotate-icon" aria-hidden="true"></div>
     <h2 id="rotateTitle">태블릿을 가로로 돌려 주세요</h2>
-    <p id="rotateSub">가로로 들면 내 차가 달리는 모습을<br>더 넓게 볼 수 있어요.</p>
-    <button class="btn primary xl" id="btnRotateGo" disabled>달리기 시작</button>
-    <button class="btn ghost" id="btnRotateStay">세로로 그냥 달리기</button>
+    <p id="rotateSub" data-en="Hold it sideways to see<br>your car drive on a wider screen.">가로로 들면 내 차가 달리는 모습을<br>더 넓게 볼 수 있어요.</p>
+    <button class="btn primary xl" id="btnRotateGo" disabled data-en="Start driving">달리기 시작</button>
+    <button class="btn ghost" id="btnRotateStay" data-en="Drive upright anyway">세로로 그냥 달리기</button>
   </div>
 </div>
 
 <!-- ───── AR 화면 위 층 ───── -->
-<div id="ui" hidden lang="ko">
+<div id="ui" hidden lang="ko" data-lang-root>
   <canvas id="dbg" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></canvas>
   <div id="aim" hidden><i></i></div>
   <div id="status" class="guide glass solid">-</div>
@@ -384,13 +392,13 @@
       <div class="ar-intro-pic" aria-hidden="true"><i></i><i></i></div>
       <h2 id="arIntroTitle">검은 네모 표식 2개를 함께 비춰 주세요</h2>
       <p id="arIntroSub">도로 가장자리에 붙은 검은 네모 표식 2개가<br>화면에 같이 들어오게 담아요. 알아보면 내 차가 나타나요.</p>
-      <button class="btn primary xl" id="btnArIntro">알겠어요</button>
+      <button class="btn primary xl" id="btnArIntro" data-en="Got it">알겠어요</button>
     </div>
   </div>
   <div class="corner-left admin-only"><span class="admin-badge">관리자 모드</span><span class="debug-line" id="debug"></span></div>
   <div class="corner">
-    <button class="btn ghost small visitor-only" id="btnRealignV" title="차가 도로에서 벗어나 보이면 눌러요">위치 다시 맞추기</button>
-    <button class="btn ghost small" id="btnExit" title="처음 화면으로 돌아가요">끝내기</button>
+    <button class="btn ghost small visitor-only" id="btnRealignV" title="차가 도로에서 벗어나 보이면 눌러요" data-en="Line up again" data-en-label="Tap if the car looks off the road">위치 다시 맞추기</button>
+    <button class="btn ghost small" id="btnExit" title="처음 화면으로 돌아가요" data-en="Finish" data-en-label="Go back to the start screen">끝내기</button>
     <button class="btn ghost round" id="btnGearAR" aria-label="직원용 설정" title="직원용 설정"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1.03z"/></svg></button>
   </div>
   <div id="bottom">
