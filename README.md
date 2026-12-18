@@ -117,7 +117,7 @@ WebXR·ARCore 없이 일반 카메라(getUserMedia)로 동작하므로 갤럭시
 - 쌓인 눈·젖은 길·트리 같은 멈춰 있는 장식은 Blender로 배경 장면 위에 장식만 렌더한 투명 그림(`dev/tools/blender/decor_bg.py` → `parade/decor-<장식>-<bg|fg>-<때>.webp`, 켰을 때만 받음, 한 장 15~95KB)이라 배경과 빛·그림자가 맞고 가로등·앞 나무 뒤로 알맞게 숨어요. 날리는 눈·빗줄기·전구 반짝임은 페이지가 그려요(`dev/src/show-decor.js`). 루돌프 모델은 `dev/tools/blender/reindeer.py`(→ `parade/reindeer.glb`)로 만들고 다리(엉덩이·무릎)·목·꼬리를 페이지가 움직여요.
 - 장식을 고쳐 다시 만들 때: `pip install bpy pillow numpy` → `cd dev && python3 tools/blender/decor_bg.py assets-parade --time=day`(네 때 모두는 `render_all.sh`, 한 때에 1~2분) → 빌드.
 
-**숨은 기능(크레딧):** 모니터 오른쪽 **아파트를 빠르게 3번 터치**하면 과학관 선생님 캐릭터(긴 갈색 머리·하늘색 셔츠·넥타이)가 걸어 나와 손을 흔들고 "만든 사람들을 만나보세요!" → 크레딧이 올라가요(끝에 Special Thanks). 화면을 누르면 닫혀요.
+**숨은 기능(크레딧):** 모니터 오른쪽 **아파트를 빠르게 3번 터치**하면 과학관 선생님 캐릭터(똥머리·하늘색 셔츠·넥타이)가 걸어 나와 손을 흔들고 "만든 사람들을 만나보세요!" → 크레딧이 올라가요(끝에 Special Thanks). 화면을 누르면 닫혀요.
 크레딧 글 고치기: GitHub에서 **`parade/credits.txt`**를 열고 연필(✏) → 고치고 [Commit changes] → 1~2분 뒤 반영(빌드 필요 없음).
 `#` 큰 제목, `##` 역할, 나머지 줄은 이름, `//`로 시작하는 줄은 설명(화면에 안 나옴). 캐릭터는 캐릭터 시트를 보고 `dev/tools/blender/staff.py`로 만들어요(모델 + 뼈대 + 동작 idle·walk·wave가 `parade/staff.glb` 하나에 들어 있고, 페이지는 동작을 골라 섞어 틀기만 함). 다시 만들 때: `pip install bpy pillow` → `cd dev && python3 tools/blender/staff.py assets-parade`(Node의 npx로 meshopt 압축까지, 약 150KB; `--preview --gif`를 붙이면 돌려 본 그림과 손 흔드는 GIF도 생김) → 빌드. 말풍선과 크레딧 글씨(온글잎 박다현체)는 쓰는 글자만 잘라 넣은 작은 파일(`dev/assets-parade/hand-font.woff2`, 약 40KB)이에요. 빈 줄을 여러 개 넣으면 그만큼 더 띄우고, `#` 줄을 이어 쓰면 큰 제목이 여러 줄이 돼요. 크레딧이나 말풍선에 **새 글자**를 쓰면 그 글자만 기본 글꼴로 보이니, `pip install fonttools brotli` 후 `cd dev && python3 tools/make-hand-font.py "온글잎 박다현체.ttf"`로 글꼴을 다시 만들고 빌드해요(말풍선·안내 글·credits.txt의 글자를 저절로 모음). 원본 ttf는 글꼴 저작권(보이저엑스) 때문에 저장소에 넣지 않아요.
 

@@ -1,11 +1,11 @@
-# 퍼레이드 숨은 기능의 '과학관 선생님' 캐릭터: 아파트를 3번 터치하면 걸어 나와 손을 흔든다
+# 퍼레이드 숨은 기능의 '과학관 선생님' 캐릭터 (똥머리): 아파트를 3번 터치하면 걸어 나와 손을 흔든다
 #   python3 tools/blender/staff.py <출력 폴더> [--preview] [--gif]
 #   → staff.glb (뼈대로 움직이는 캐릭터 + 동작 idle·walk·wave, Node의 npx로 meshopt 압축)
 #     --preview: preview-staff.png (앞·3/4·옆·뒤 + 손 흔드는 자세)   --gif: preview-wave.gif (손 흔드는 동작)
-# 캐릭터 시트(점토 인형 느낌): 큰 머리, 긴 갈색 웨이브 머리와 앞머리, 하늘색 반팔 셔츠 + 회색 넥타이,
+# 캐릭터 시트(점토 인형 느낌): 큰 머리, 갈색 앞머리 + 똥머리(규원 요청으로 긴 머리 대신), 하늘색 반팔 셔츠 + 회색 넥타이,
 #   남색 통 넓은 바지(밑단 접음), 검은 신발. 색은 시트의 Material/Color 값.
 # 좌표: z 위, 얼굴이 -y(카메라 쪽), 키 약 4.3. 캐릭터의 오른쪽(R) = -x (화면 왼쪽)
-# 뼈대: root ─ hips ─ spine ─ head ─ hair(뒷머리 흔들림)
+# 뼈대: root ─ hips ─ spine ─ head ─ hair(똥머리 흔들림)
 #                          ├ upperarm.R ─ forearm.R ─ hand.R   (L도 같음)
 #             └ thigh.R ─ shin.R  (L도 같음)
 # 동작(glTF 애니메이션): idle(가만히 숨쉬기), walk(제자리 걷기, 두 걸음 0.75초), wave(오른손 들어 흔들기, 1초)
@@ -198,7 +198,8 @@ def cap(bm):
         c = f.calc_center_median() - CAP_C
         ang = math.degrees(math.atan2(c.x, -c.y))   # 0 = 앞
         if abs(ang) < 64 and c.z < 0.42: kill.append(f)   # 얼굴 드러나는 곳
-        elif c.z < -0.3: kill.append(f)                   # 아래 (목)
+        elif abs(ang) < 118 and c.z < -0.08: kill.append(f)   # 귀 아래 옆머리 (똥머리로 다 올려 묶음)
+        elif c.z < -0.5: kill.append(f)                   # 아래 (목덜미)
     bmesh.ops.delete(bm, geom=kill, context='FACES')
     bmesh.ops.solidify(bm, geom=bm.faces[:], thickness=0.05)
 piece(cap, HAIR, W('head'))
@@ -218,25 +219,23 @@ for k in range(8):
         rings = [(p, 0.105 * (1 - 0.35 * (i / 6) ** 3), 0.05) for i, p in enumerate(pts)]
         loft(bm, rings, seg=8)
     piece(bang, HAIR, W('head'))
-# 긴 웨이브 머리: 옆·뒤로 흘러내리는 가닥들. 위는 머리(head) 뼈, 아래로 갈수록 hair 뼈
+# 얼굴 옆 짧은 잔머리 (귀 앞으로 턱까지). 나머지 머리는 위로 올려 똥머리
 def hairw(p):
-    t = smooth(2.95, 3.4, p[2]); return {'head': t, 'hair': 1 - t}
-LOCKS = [(-66, 2.08, 0.0), (-84, 1.98, 1.3), (-102, 1.95, 2.1), (-122, 1.9, 0.7), (-142, 1.86, 2.9), (-162, 1.84, 1.6), (180, 1.82, 0.4),
-         (162, 1.85, 2.4), (142, 1.87, 1.1), (122, 1.9, 3.0), (102, 1.95, 0.2), (84, 1.98, 1.9), (66, 2.08, 2.7)]
+    return {'head': 1.0}
+LOCKS = [(-60, 3.02, 0.4), (60, 3.02, 2.2)]
 for ang, zend, ph in LOCKS:
     def lock(bm, ang=ang, zend=zend, ph=ph):
         a = math.radians(ang)
         n = Vector((math.sin(a), -math.cos(a) * 0.92, 0)).normalized()   # 바깥 방향
         tg = Vector((math.cos(a), math.sin(a), 0))                       # 옆 방향
-        sidek = abs(math.sin(a)) * (1 - max(0, -math.cos(a)))            # 옆 가닥일수록 1 (어깨 뒤로 넘김)
         N = 11; rings = []; frames = []
         for i in range(N):
             s = i / (N - 1)
             z = 3.9 + (zend - 3.9) * s
             dz = (z - CAP_C.z) / CAP_R[2]
             rc = 0.8 * math.sqrt(max(0.0, 1 - dz * dz))                       # 이 높이의 머리 둘레
-            th = (0.13 + 0.04 * math.sin(s * math.pi)) * (1 - 0.55 * smooth(0.8, 1, s))
-            w = (0.25 + 0.06 * math.sin(s * math.pi)) * (1 - 0.7 * smooth(0.8, 1, s))   # 끝은 둥글게 모임
+            th = (0.09 + 0.03 * math.sin(s * math.pi)) * (1 - 0.55 * smooth(0.8, 1, s))
+            w = (0.17 + 0.04 * math.sin(s * math.pi)) * (1 - 0.7 * smooth(0.75, 1, s))   # 끝은 둥글게 모임
             R = max(rc + th * 0.55, 0.7 + 0.1 * smooth(3.4, 2.9, z))
             wav = math.sin(s * math.pi * 3.4 + ph) * 0.045 * smooth(0.3, 0.7, s)
             lat = math.sin(s * math.pi * 2.6 + ph * 1.7) * 0.05 * smooth(0.35, 0.8, s)
@@ -250,6 +249,21 @@ for ang, zend, ph in LOCKS:
         c, w, th = rings[-1]; rings[-1] = (c - n * 0.06 + Vector((0, 0, 0.04)), w, th)
         loft(bm, rings, seg=8, frame=lambda i: frames[i])
     piece(lock, HAIR, hairw)
+
+# 똥머리: 정수리 조금 뒤에 둥근 머리 뭉치 + 감아 올린 결 + 하늘색 머리끈. hair 뼈로 통통 흔들림
+BUN = Vector((0, 0.16, 4.36))
+def bun(bm):
+    vs = blob(bm, BUN, (0.4, 0.38, 0.34), 16, 10)
+    for v in vs:   # 감아 올린 결: 둘레를 따라 비스듬한 홈
+        d = v.co - BUN
+        ang = math.atan2(d.y, d.x)
+        k = 1 + 0.05 * math.sin(ang * 3 + d.z * 9)
+        v.co = BUN + Vector((d.x * k, d.y * k, d.z))
+piece(bun, HAIR, W('hair'))
+piece(lambda bm: loft(bm, [(BUN + Vector((0, 0, -0.33)), 0.27, 0.25), (BUN + Vector((0, 0, -0.22)), 0.3, 0.28)], seg=14), SHIRT,
+      lambda p: {'hair': 0.6, 'head': 0.4})   # 머리끈
+piece(lambda bm: loft(bm, [(Vector((0, 0.12, 3.9)), 0.32, 0.3), (BUN + Vector((0, 0, -0.3)), 0.24, 0.22)], seg=12), HAIR,
+      lambda p: {'head': 1 - smooth(4.0, 4.1, p[2]), 'hair': smooth(4.0, 4.1, p[2])})   # 끈 아래 모인 머리
 
 # ---------- 한 메시로 합치기 + 무게 ----------
 verts, faces, fmat, wts = [], [], [], []
@@ -282,7 +296,7 @@ bone('root', (0, 0, 0), (0, -0.4, 0))
 bone('hips', (0, 0, 1.72), (0, 0, 2.02), 'root')
 bone('spine', (0, 0, 2.02), (0, 0, 2.6), 'hips')
 bone('head', (0, 0, 2.66), (0, 0, 3.7), 'spine')
-bone('hair', (0, 0.25, 3.4), (0, 0.35, 2.3), 'head')
+bone('hair', (0, 0.14, 4.02), (0, 0.18, 4.7), 'head')
 for s, (sh, el, wr, hd) in ARM.items():
     bone(f'upperarm.{s}', sh, el, 'spine'); bone(f'forearm.{s}', el, wr, f'upperarm.{s}'); bone(f'hand.{s}', wr, hd - (wr - hd) * 0.3, f'forearm.{s}')
 for s, x in (('R', -0.3), ('L', 0.3)):
@@ -320,7 +334,7 @@ def P_idle(t):   # 4초에 한 번 숨쉬기
     b = math.sin(2 * math.pi * t / 4)
     return {'spine': [('x', -1.2 * b)], 'head': [('y', 2.5 * math.sin(2 * math.pi * t / 4 + 1)), ('x', 1.0 * b)],
             'upperarm.R': [('y', 6 + 1.5 * b)], 'upperarm.L': [('y', -6 - 1.5 * b)],
-            'forearm.R': [('x', -6)], 'forearm.L': [('x', -6)], 'hair': [('x', -1.0 * b)]}, {'hips': (0, 0, 0.008 * b)}
+            'forearm.R': [('x', -6)], 'forearm.L': [('x', -6)], 'hair': [('x', 1.5 * b)]}, {'hips': (0, 0, 0.008 * b)}
 def P_walk(t, T=0.75):   # 두 걸음 = T초. 다리 앞(-y)뒤로, 무릎은 뒤로 접힘, 팔은 반대로
     p = 2 * math.pi * t / T
     sw = math.sin(p)
@@ -330,7 +344,7 @@ def P_walk(t, T=0.75):   # 두 걸음 = T초. 다리 앞(-y)뒤로, 무릎은 �
             'upperarm.R': [('x', 22 * sw), ('y', 7)], 'upperarm.L': [('x', -22 * sw), ('y', -7)],
             'forearm.R': [('x', -14 - 8 * max(0, -sw))], 'forearm.L': [('x', -14 - 8 * max(0, sw))],
             'spine': [('z', -4 * sw), ('x', -3)], 'head': [('z', 3 * sw), ('y', 2 * math.sin(p))],
-            'hair': [('x', 4 + 2 * math.sin(2 * p)), ('z', -3 * sw)]}, {'hips': (0, 0, 0.06 * abs(math.cos(p)))}
+            'hair': [('x', 5 * math.sin(2 * p - 0.8)), ('y', -4 * sw)]}, {'hips': (0, 0, 0.06 * abs(math.cos(p)))}
 def P_wave(t, T=1.0):    # 오른손(-x)을 들어 팔꿈치 위로 세우고 좌우로 흔들기. 고개·몸이 살짝 따라 갸웃
     p = 2 * math.pi * t / T
     s = math.sin(p)
@@ -341,7 +355,7 @@ def P_wave(t, T=1.0):    # 오른손(-x)을 들어 팔꿈치 위로 세우고 �
             'hand.R': [(fa, 14 * math.sin(p - 0.7))],
             'upperarm.L': [('y', -7), ('x', -4)], 'forearm.L': [('x', -8)],
             'spine': [('y', 3 + 1.5 * s)], 'head': [('y', -7 - 3 * math.sin(p - 0.5)), ('x', -3)],
-            'hair': [('y', 2.5 * math.sin(p - 1.2))]}, {'hips': (0, 0, 0.015 * abs(s))}
+            'hair': [('y', 6 * math.sin(p - 1.2))]}, {'hips': (0, 0, 0.015 * abs(s))}
 
 rig.animation_data_create()
 CLIPS = [('idle', P_idle, 4.0), ('walk', P_walk, 0.75), ('wave', P_wave, 1.0)]
