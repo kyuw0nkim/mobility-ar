@@ -187,6 +187,8 @@ export function fillGaps(ctx, blank, box, clip, paper = paperColor(ctx)) {
   const Lp = lum(...paper), sp = paper[0] + paper[1] + paper[2] || 1;
   const isPaper = (r, g, b) => {
     if (lum(r, g, b) < 0.72 * Lp) return false;
+    // 연하게 칠한 색(연하늘·연분홍)은 종이보다 채도가 뚜렷이 높아 칠한 것으로 봄
+    if (chroma(r, g, b) - chroma(...paper) > 18) return false;
     const s = r + g + b || 1;
     return Math.max(Math.abs(r / s - paper[0] / sp), Math.abs(g / s - paper[1] / sp), Math.abs(b / s - paper[2] / sp)) < 0.045;
   };
@@ -204,9 +206,10 @@ export function fillGaps(ctx, blank, box, clip, paper = paperColor(ctx)) {
   for (let i = 0; i < N; i++) core[i] = paperM[i] && d1[i] > r2 ? 1 : 0;
   const d2 = edt(core, w, h);
   // 이어진 흰 곳마다: 둘레가 대부분 진한 선이면(눈 흰자위·테두리 그린 흰 모양) 일부러 남긴 흰색이라 그대로
-  const dark = (i) => { const o = i * 4, l = lum(S[o], S[o + 1], S[o + 2]); return l < 0.4 * Lp; };
+  // 진한 선 = 어둡고 채도가 낮은 점(검정·진회색 펜). 진한 빨강·파랑으로 칠한 차체는 선이 아님
+  const dark = (i) => { const o = i * 4, l = lum(S[o], S[o + 1], S[o + 2]); return l < 0.4 * Lp && chroma(S[o], S[o + 1], S[o + 2]) < 70; };
   // 선 둘레: 진하거나, 무채색으로 어두워진 점(선 가장자리가 흐리게 찍힌 것)
-  const inky = (i) => { const o = i * 4, l = lum(S[o], S[o + 1], S[o + 2]); return l < 0.4 * Lp || (l < 0.85 * Lp && chroma(S[o], S[o + 1], S[o + 2]) < 40); };
+  const inky = (i) => { const o = i * 4, l = lum(S[o], S[o + 1], S[o + 2]); return dark(i) || (l < 0.85 * Lp && chroma(S[o], S[o + 1], S[o + 2]) < 40); };
   const hole = new Int32Array(N).fill(-1), keep = [];
   for (let s0 = 0; s0 < N; s0++) {
     if (!paperM[s0] || hole[s0] >= 0) continue;
