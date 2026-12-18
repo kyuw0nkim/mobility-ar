@@ -10,3 +10,4 @@ ls -la "$OUT"
 # 날씨·장식 겹(눈·비·크리스마스, 관리자에서 켜고 끔)과 루돌프: 한 때에 1~2분
 for t in morning day sunset night; do python3 tools/blender/decor_bg.py "$OUT" --time=$t; done
 python3 tools/blender/reindeer.py "$OUT"
+python3 tools/blender/staff.py "$OUT"   # 크레딧에서 손 흔드는 캐릭터 (meshopt 압축에 npx 필요)
