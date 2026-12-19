@@ -63,7 +63,22 @@ const LIGHT = Object.fromEntries(NAMES.map((n) => {
     ...LOOK[n],
   }];
 }));
+// 스타일은 바뀐 때만 씀 (매번 같은 값을 써도 브라우저가 다시 계산하는 일이 생김)
+const written = new WeakMap();
+export function css(el, k, v) {
+  let m = written.get(el);
+  if (!m) written.set(el, (m = {}));
+  if (m[k] !== v) { m[k] = v; el.style[k] = v; }
+}
+// 안 보이는 겹 그림은 아예 빼 둠 (큰 그림이 겹마다 합성되지 않게)
+export function setLayerOpacity(im, a) {
+  css(im, 'opacity', String(Math.round(a * 1000) / 1000));
+  css(im, 'display', a > 0 ? '' : 'none');
+}
 export const LAMP_X = [-140, -112, -84, -56, -28, 0, 28, 56, 84, 112, 140];
+// 차를 비추는 가로등 불빛은 화면 안 3개만 (불빛 하나마다 차 표면 모든 점에서 빛 계산을 더 하므로 저사양 기기에서 무거움).
+// 16:9 화면에서 보이는 가로등이 이 셋이고, 화면 밖 가로등 빛은 배경 그림에만 있음
+export const LIT_LAMP_X = [-28, 0, 28];
 
 export function makeBackdrop({ scene, renderer, camera }) {
   const $ = (id) => document.getElementById(id);
@@ -82,7 +97,7 @@ export function makeBackdrop({ scene, renderer, camera }) {
   Object.assign(sun.shadow.camera, { left: -95, right: 95, top: 60, bottom: -60, near: 10, far: 400 });
   sun.shadow.bias = -0.0004;
   scene.add(hemi, sun, sun.target);
-  const lamps = LAMP_X.map((x) => { const l = new THREE.PointLight(0xffd9a0, 0, 42, 2); l.position.set(x, 9.3, 6.2); scene.add(l); return l; });
+  const lamps = LIT_LAMP_X.map((x) => { const l = new THREE.PointLight(0xffd9a0, 0, 42, 2); l.position.set(x, 9.3, 6.2); scene.add(l); return l; });
   // 그림자만 받는 투명 바닥 (차도·인도 높이)
   const shadowMat = new THREE.ShadowMaterial({ opacity: 0.35 });
   for (const [w, y, z] of [[17, 0, 0.01], [3.4, -10.2, 0.51], [3.4, 10.2, 0.51]]) {
@@ -127,7 +142,7 @@ export function makeBackdrop({ scene, renderer, camera }) {
   const hex = (h) => new THREE.Color(h);
   // w: {이름: 무게} (합 1)
   function apply(w, cars) {
-    for (const [i, n] of NAMES.entries()) { if (w[n] > 0) for (const im of [bg[i], fg[i]]) if (!im.src) im.src = im.dataset.src; const o = String(Math.round((w[n] || 0) * 1000) / 1000); bg[i].style.opacity = o; fg[i].style.opacity = o; }
+    for (const [i, n] of NAMES.entries()) { if (w[n] > 0) for (const im of [bg[i], fg[i]]) if (!im.src) im.src = im.dataset.src; for (const im of [bg[i], fg[i]]) setLayerOpacity(im, w[n] || 0); }
     tmp.dir.set(0, 0, 0); tmp.sunCol.setRGB(0, 0, 0); tmp.sky.setRGB(0, 0, 0); tmp.gnd.setRGB(0, 0, 0);
     let hemiI = 0, sunI = 0, sh = 0, lamp = 0, env = 0;
     const cloud = new THREE.Color(0, 0, 0);
@@ -151,11 +166,14 @@ export function makeBackdrop({ scene, renderer, camera }) {
     // CSS 하늘: 그림의 지평선(그림 높이 52%)에 맞춰
     const st = skyStops.map((c) => `#${c.getHexString()}`);
     const y0 = box.top, hz = box.top + box.height * 0.52;
-    document.getElementById('sky').style.background = `linear-gradient(180deg, ${st[0]} ${y0}px, ${st[1]} ${y0 + (hz - y0) * 0.55}px, ${st[2]} ${hz}px, ${st[2]} 100%)`;
-    stars.style.opacity = String(w.night || 0);
-    sunDisc.style.opacity = String(w.sunset || 0);
-    document.getElementById('clouds').style.setProperty('--cloud', `#${cloud.getHexString()}`);
-    document.getElementById('clouds').style.opacity = String(1 - 0.85 * (w.night || 0));
+    css(document.getElementById('sky'), 'background', `linear-gradient(180deg, ${st[0]} ${y0}px, ${st[1]} ${y0 + (hz - y0) * 0.55}px, ${st[2]} ${hz}px, ${st[2]} 100%)`);
+    css(stars, 'opacity', String(w.night || 0));
+    css(stars, 'display', w.night > 0 ? '' : 'none');
+    css(sunDisc, 'opacity', String(w.sunset || 0));
+    css(sunDisc, 'display', w.sunset > 0 ? '' : 'none');
+    const clouds = document.getElementById('clouds'), cc = `#${cloud.getHexString()}`;
+    if (clouds.dataset.c !== cc) { clouds.dataset.c = cc; clouds.style.setProperty('--cloud', cc); }
+    css(clouds, 'opacity', String(1 - 0.85 * (w.night || 0)));
     document.body.classList.toggle('night', (w.night || 0) > 0.5);
   }
   return { resize, apply, addImage, sun, hemi };

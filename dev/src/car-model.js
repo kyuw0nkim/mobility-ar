@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { CAR_TEMPLATES, PAPER } from './car-templates.js';
 import { ROOF_PATCH } from './car-paint.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 // 유리·도장 반사용 주변 환경 (방 모양 조명을 한 번 미리 계산해 둔 텍스처). 렌더러마다 한 번만
@@ -211,8 +212,10 @@ function wheels(fr, Mat, lite, envMap) {
   const tireMat = new Mat({ color: 0x24262a, ...(lite ? {} : { roughness: 0.85, metalness: 0 }) });
   const rimMat = new Mat({ color: 0xd3d8de, ...(lite ? {} : { roughness: 0.35, metalness: 0.6, envMap, envMapIntensity: envMap ? 0.8 : 0 }) });
   const boltMat = new Mat({ color: 0x7d848c, ...(lite ? {} : { roughness: 0.4, metalness: 0.5 }) });
-  const out = [];
+  // 바퀴 4개의 조각(타이어·휠·캡·볼트)을 재질별로 한 덩어리씩 합침: 차 한 대에 그리기 3번 (따로면 바퀴마다 8번)
+  const parts = { tire: [], rim: [], bolt: [] };
   const cache = new Map(); // 앞뒤 바퀴 크기가 같으면 모양을 같이 씀
+  const m4 = new THREE.Matrix4(), flip = new THREE.Matrix4().makeRotationZ(Math.PI);
   for (const tire of fr.R.tires) {
     const [x, z] = fr.toCar(tire.cx, tire.cy), r = tire.r * fr.s;
     const key = r.toFixed(5);
@@ -230,26 +233,30 @@ function wheels(fr, Mat, lite, envMap) {
       rimG.translate(0, (rimFace - h) / 2, 0);
       const capG = new THREE.CylinderGeometry(0.28 * rr, 0.32 * rr, 0.1 * tw, 16);
       capG.translate(0, rimFace + 0.05 * tw, 0);
-      const boltG = new THREE.CylinderGeometry(0.07 * rr, 0.07 * rr, 0.08 * tw, 8);
       const bolts = [];
       for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * Math.PI * 2, b = boltG.clone();
+        const a = (i / 5) * Math.PI * 2, b = new THREE.CylinderGeometry(0.07 * rr, 0.07 * rr, 0.08 * tw, 8);
         b.translate(0.55 * rr * Math.cos(a), rimFace + 0.04 * tw, 0.55 * rr * Math.sin(a));
         bolts.push(b);
       }
-      boltG.dispose();
-      cache.set(key, { tireG, rimG, capG, bolts });
+      cache.set(key, { tire: [tireG], rim: [rimG, capG], bolt: bolts });
     }
     const gm = cache.get(key);
     for (const sy of [-1, 1]) {
-      const w = new THREE.Group();
-      w.add(new THREE.Mesh(gm.tireG, tireMat), new THREE.Mesh(gm.rimG, rimMat), new THREE.Mesh(gm.capG, rimMat));
-      for (const b of gm.bolts) w.add(new THREE.Mesh(b, boltMat));
-      w.position.set(x, sy * (W / 2 - tw * 0.3), z);
-      if (sy < 0) w.rotation.z = Math.PI;
-      w.name = 'wheel';
-      out.push(w);
+      m4.makeTranslation(x, sy * (W / 2 - tw * 0.3), z);
+      if (sy < 0) m4.multiply(flip);
+      for (const k of Object.keys(parts)) for (const pg of gm[k]) parts[k].push(pg.clone().applyMatrix4(m4));
     }
+  }
+  for (const v of cache.values()) for (const k of Object.keys(parts)) for (const pg of v[k]) pg.dispose();
+  const out = [];
+  for (const [k, mat] of [['tire', tireMat], ['rim', rimMat], ['bolt', boltMat]]) {
+    if (!parts[k].length) continue;
+    const merged = mergeGeometries(parts[k]);
+    for (const pg of parts[k]) pg.dispose();
+    const m = new THREE.Mesh(merged, mat);
+    m.name = 'wheel';
+    out.push(m);
   }
   return out;
 }
