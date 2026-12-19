@@ -203,9 +203,94 @@ function backXAt(fr, z) {
   return Number.isFinite(best) ? best : fr.xmin;
 }
 
+// 바퀴 4개. 타이어는 단면(둥근 모서리 사각형)을 차축(y) 둘레로 돌려 만든 모양이라 옆에서 봐도 각지지 않음
+// 바깥쪽이 +y인 바퀴를 만들어 오른쪽(−y) 바퀴는 z축으로 반 바퀴 돌려 씀 (앞뒤 대칭이라 그대로 맞음)
+function wheels(fr, Mat, lite, envMap) {
+  const { W } = fr, tw = 0.2 * W, h = tw / 2;
+  const seg = lite ? 20 : 32;
+  const tireMat = new Mat({ color: 0x24262a, ...(lite ? {} : { roughness: 0.85, metalness: 0 }) });
+  const rimMat = new Mat({ color: 0xd3d8de, ...(lite ? {} : { roughness: 0.35, metalness: 0.6, envMap, envMapIntensity: envMap ? 0.8 : 0 }) });
+  const boltMat = new Mat({ color: 0x7d848c, ...(lite ? {} : { roughness: 0.4, metalness: 0.5 }) });
+  const out = [];
+  const cache = new Map(); // 앞뒤 바퀴 크기가 같으면 모양을 같이 씀
+  for (const tire of fr.R.tires) {
+    const [x, z] = fr.toCar(tire.cx, tire.cy), r = tire.r * fr.s;
+    const key = r.toFixed(5);
+    if (!cache.has(key)) {
+      const rr = 0.62 * r, c = Math.min(0.42 * h, 0.22 * r); // 휠 반지름, 타이어 모서리 둥글기
+      // 단면 (반지름, 축 방향): 안쪽 옆면 → 트레드 → 바깥 옆면 (시계 반대 방향이라 면이 바깥을 봄)
+      const prof = [new THREE.Vector2(rr, -h)];
+      const arc = (cx, cy, a0, a1) => { for (let i = 0; i <= 5; i++) { const a = a0 + ((a1 - a0) * i) / 5; prof.push(new THREE.Vector2(cx + c * Math.cos(a), cy + c * Math.sin(a))); } };
+      arc(r - c, -h + c, -Math.PI / 2, 0);
+      arc(r - c, h - c, 0, Math.PI / 2);
+      prof.push(new THREE.Vector2(rr * 1.04, h - 0.02 * tw), new THREE.Vector2(rr, h - 0.1 * tw)); // 휠 둘레 턱
+      const tireG = new THREE.LatheGeometry(prof, seg);
+      const rimFace = h - 0.16 * tw; // 휠 면은 타이어 옆면보다 안쪽
+      const rimG = new THREE.CylinderGeometry(rr, rr, rimFace + h, seg);
+      rimG.translate(0, (rimFace - h) / 2, 0);
+      const capG = new THREE.CylinderGeometry(0.28 * rr, 0.32 * rr, 0.1 * tw, 16);
+      capG.translate(0, rimFace + 0.05 * tw, 0);
+      const boltG = new THREE.CylinderGeometry(0.07 * rr, 0.07 * rr, 0.08 * tw, 8);
+      const bolts = [];
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2, b = boltG.clone();
+        b.translate(0.55 * rr * Math.cos(a), rimFace + 0.04 * tw, 0.55 * rr * Math.sin(a));
+        bolts.push(b);
+      }
+      boltG.dispose();
+      cache.set(key, { tireG, rimG, capG, bolts });
+    }
+    const gm = cache.get(key);
+    for (const sy of [-1, 1]) {
+      const w = new THREE.Group();
+      w.add(new THREE.Mesh(gm.tireG, tireMat), new THREE.Mesh(gm.rimG, rimMat), new THREE.Mesh(gm.capG, rimMat));
+      for (const b of gm.bolts) w.add(new THREE.Mesh(b, boltMat));
+      w.position.set(x, sy * (W / 2 - tw * 0.3), z);
+      if (sy < 0) w.rotation.z = Math.PI;
+      w.name = 'wheel';
+      out.push(w);
+    }
+  }
+  return out;
+}
+
+// 차 밑 부드러운 그림자: 차 바닥 모양(둥근 사각형)에서 멀어질수록 옅어지고, 바퀴가 닿는 자리는 조금 더 진함
+function groundShadowMesh(fr) {
+  const { L, W } = fr, pad = 0.2 * L;
+  const sx = L + 2 * pad, sy = W + 2 * pad;
+  const cw = 128, ch = Math.max(16, Math.round((cw * sy) / sx));
+  const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(cw, ch);
+  const hx = 0.5 * (fr.xmax - fr.xmin) * 1.02, hy = 0.5 * W * 1.1, rc = 0.3 * W, xc = (fr.xmin + fr.xmax) / 2;
+  const soft = 0.12 * L;
+  const tires = fr.R.tires.map((t) => fr.toCar(t.cx, t.cy)[0]);
+  const tw = 0.2 * W, wy = W / 2 - tw * 0.3;
+  for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++) {
+    const x = xc - sx / 2 + ((i + 0.5) / cw) * sx, y = sy / 2 - ((j + 0.5) / ch) * sy;
+    // 둥근 사각형까지 거리 (안쪽은 음수)
+    const qx = Math.abs(x - xc) - (hx - rc), qy = Math.abs(y) - (hy - rc);
+    const d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rc;
+    const t = Math.min(1, Math.max(0, 0.5 - d / (2 * soft)));
+    let a = 0.6 * t * t * (3 - 2 * t);
+    for (const tx of tires) for (const ty of [-wy, wy]) { // 바퀴 닿는 자리
+      const e = Math.hypot((x - tx) / (0.14 * L), (y - ty) / (0.6 * tw));
+      a += 0.35 * Math.exp(-e * e * 2);
+    }
+    img.data[(j * cw + i) * 4 + 3] = Math.round(255 * Math.min(0.78, a));
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(cv);
+  const mat = new THREE.MeshBasicMaterial({ map: tex, color: 0x0b1220, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(sx, sy), mat);
+  m.position.set(xc, 0, 0.002 * L);
+  m.renderOrder = -1;
+  m.name = 'groundShadow';
+  return m;
+}
+
 // painted: car-paint.js paintCar() 결과 {vehicle, ext, int, extMat, intMat}
 // envMap: carEnvironment(renderer). 있으면 창문이 주변을 비추는 매끈한 유리(가벼운 모드는 칠한 그라데이션만)
-export function makeDrawnCar(dims, painted, { lite = false, envMap = null } = {}) {
+export function makeDrawnCar(dims, painted, { lite = false, envMap = null, groundShadow = true } = {}) {
   const fr = carFrame(painted.vehicle, dims.length);
   const { W, H, zBelt, zBot } = fr;
   const Mat = lite ? THREE.MeshLambertMaterial : THREE.MeshStandardMaterial;
@@ -246,18 +331,10 @@ export function makeDrawnCar(dims, painted, { lite = false, envMap = null } = {}
   const floor = new THREE.Mesh(fg, new Mat({ map: texInt, ...extra }));
   g.add(floor);
 
-  // 바퀴 (오른쪽 그림의 바퀴 자리)
-  const tireMat = new Mat({ color: 0x2b2d31, ...extra }), hubMat = new Mat({ color: 0xc9ced4, ...extra });
-  const tw = 0.2 * W;
-  for (const tire of fr.R.tires) {
-    const [x, z] = fr.toCar(tire.cx, tire.cy), r = tire.r * fr.s;
-    const tg = new THREE.CylinderGeometry(r, r, tw, 24), hg = new THREE.CylinderGeometry(r * 0.5, r * 0.5, tw * 1.06, 16);
-    for (const sy of [-1, 1]) {
-      const w = new THREE.Mesh(tg, tireMat), h = new THREE.Mesh(hg, hubMat);
-      w.position.set(x, sy * (W / 2 - tw * 0.3), z); h.position.copy(w.position);
-      g.add(w, h);
-    }
-  }
+  // 바퀴 (오른쪽 그림의 바퀴 자리): 옆이 둥근 타이어 + 안쪽으로 들어간 휠(림·볼트·가운데 덮개)
+  g.add(...wheels(fr, Mat, lite, envMap));
+  // 차 밑 그림자 (바닥에 붙어 보이게). 퍼레이드처럼 진짜 그림자를 그리는 곳은 groundShadow: false
+  if (groundShadow) g.add(groundShadowMesh(fr));
   // 택시(승용형) 지붕 센서 (뚜껑과 같이 사라짐)
   const sensorMat = new Mat({ color: 0x2a3444, transparent: false, ...extra });
   if (fr.R.sensor) {
