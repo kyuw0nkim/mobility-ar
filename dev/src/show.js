@@ -121,7 +121,7 @@ function setTag(c, isNew) {
   c.tag = sp; c.tagNew = isNew;
 }
 function makeCarObj(painted) {
-  const g = makeDrawnCar({ length: CAR_LEN }, painted, { envMap });
+  const g = makeDrawnCar({ length: CAR_LEN }, painted, { envMap, groundShadow: false }); // 퍼레이드는 진짜 그림자를 그림
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; } });
   scene.add(g);
   return g;
