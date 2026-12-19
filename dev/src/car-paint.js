@@ -255,6 +255,68 @@ export function fillGaps(ctx, blank, box, clip, paper = paperColor(ctx)) {
   return filled;
 }
 
+// ── 바퀴 자리 맞추기 ──
+// 종이가 휘거나 비스듬히 찍혀 네 귀퉁이 표식만으로 편 그림이 옆면 쪽에서 몇 mm 어긋나면, 인쇄된 바퀴·덮개가
+// 3D 바퀴에서 비켜나 보이고 가장자리에 흰 종이가 잡힘. 찍은 그림에서 인쇄된 바퀴(진회색 고리 + 밝은 휠)를 직접 찾아
+// 옆면마다 두 바퀴가 도안 자리에 오도록 옮김(이동·아주 조금의 회전·크기)
+export const WHEEL_SEARCH = 6; // mm: 이만큼까지 어긋난 것을 찾음
+function findWheel(ctx, tire, hub) {
+  const R = Math.ceil((WHEEL_SEARCH + tire.r + 4) * K);
+  const cx = Math.round(tire.cx * K), cy = Math.round(tire.cy * K);
+  const x0 = cx - R, y0 = cy - R, w = 2 * R + 1;
+  const d = ctx.getImageData(x0, y0, w, w).data;
+  const L = (x, y) => { const xi = Math.round(x) - x0, yi = Math.round(y) - y0; if (xi < 0 || yi < 0 || xi >= w || yi >= w) return 255; const o = (yi * w + xi) * 4; return lum(d[o], d[o + 1], d[o + 2]); };
+  // 본보기 점: 휠(밝음), 고리(어두움), 고리 바깥 덮개(중간)
+  const pts = [];
+  for (let a = 0; a < 32; a++) {
+    const c = Math.cos((a / 32) * Math.PI * 2), sn = Math.sin((a / 32) * Math.PI * 2);
+    for (const [rr, kind] of [[hub.r * 0.45, 0], [hub.r * 0.8, 0], [hub.r + 0.3 * (tire.r - hub.r), 1], [hub.r + 0.7 * (tire.r - hub.r), 1], [tire.r + 2, 2]]) pts.push([c * rr * K, sn * rr * K, kind]);
+  }
+  const score = (ox, oy) => {
+    const m = [0, 0, 0], n = [0, 0, 0];
+    for (const [px_, py_, k] of pts) { m[k] += L(cx + ox + px_, cy + oy + py_); n[k]++; }
+    const hubL = m[0] / n[0], ring = m[1] / n[1], arch = m[2] / n[2];
+    return hubL - ring + 0.5 * (arch - ring);
+  };
+  let best = { s: -1e9, x: 0, y: 0 };
+  const S = Math.round(WHEEL_SEARCH * K);
+  for (let oy = -S; oy <= S; oy += 2) for (let ox = -S; ox <= S; ox += 2) { const v = score(ox, oy); if (v > best.s) best = { s: v, x: ox, y: oy }; }
+  for (let oy = best.y - 2; oy <= best.y + 2; oy++) for (let ox = best.x - 2; ox <= best.x + 2; ox++) { const v = score(ox, oy); if (v > best.s) best = { s: v, x: ox, y: oy }; }
+  return { dx: best.x / K, dy: best.y / K, score: best.s, here: score(0, 0) };
+}
+// 옆면 s를 맞춰 다시 그림. src: 찍어 편 원본, ctx: 고칠 캔버스. 돌려줌: 쓴 어긋남(mm) 또는 null
+export function alignSide(ctx, src, s) {
+  if (!s.tires || s.tires.length < 2) return null;
+  const sc = src.getContext('2d');
+  const f = s.tires.map((t, i) => findWheel(sc, t, s.hubs[i]));
+  const ok = f.map((r) => r.score > 70);
+  if (!ok.some(Boolean)) return null;
+  const T = s.tires.map((t) => [t.cx, t.cy]);
+  const D = s.tires.map((t, i) => [t.cx + f[i].dx, t.cy + f[i].dy]);
+  let a = 1, b = 0, tx, ty; // 찍은 자리 → 도안 자리: [a −b; b a]·p + t
+  if (ok[0] && ok[1]) {
+    const vx = T[1][0] - T[0][0], vy = T[1][1] - T[0][1], ux = D[1][0] - D[0][0], uy = D[1][1] - D[0][1];
+    const uu = ux * ux + uy * uy;
+    a = (vx * ux + vy * uy) / uu; b = (vy * ux - vx * uy) / uu;
+    const sc_ = Math.hypot(a, b), rot = Math.abs(Math.atan2(b, a));
+    if (Math.abs(sc_ - 1) > 0.04 || rot > 0.04) { a = 1; b = 0; } // 이상하면 이동만
+  }
+  const use = ok.map((v, i) => (v ? i : -1)).filter((i) => i >= 0);
+  tx = 0; ty = 0;
+  for (const i of use) { tx += T[i][0] - (a * D[i][0] - b * D[i][1]); ty += T[i][1] - (b * D[i][0] + a * D[i][1]); }
+  tx /= use.length; ty /= use.length;
+  const moved = Math.max(...use.map((i) => Math.hypot(f[i].dx, f[i].dy)));
+  if (moved < 0.4) return { moved: 0, f };
+  // 옆면 둘레(위·아래 여유)만 옮겨 그림
+  const [x0, y0, x1, y1] = px(s.bbox, 9);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip();
+  ctx.setTransform(a, b, -b, a, tx * K, ty * K);
+  ctx.drawImage(src, 0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.restore();
+  return { moved, f };
+}
+
 // ── 가장자리 번지기 ──
 // 도안을 찍어 펼 때 종이가 휘거나 살짝 어긋나면(1~3mm) 실루엣 가장자리에서 그림 바깥 흰 종이가 잡혀
 // 3D 차의 아래(바퀴 덮개 밑)·위·앞뒤 모서리가 흰 띠로 보임. 가장자리 EDGE_IN mm 안쪽의 종이색 점과
@@ -423,9 +485,11 @@ export async function paintCar(vehicle, pages = {}) {
   // ① 겉모습: 양옆
   const ext = copyCanvas(extSrc), ec = ext.getContext('2d');
   const blankExt = pages.ext ? await loadBlank(vehicle, 'ext') : null;
+  const extK = pages.ext ? copyCanvas(extSrc) : null; // 바퀴 맞추기용 원본 (같은 크기)
   const extMat = matCanvas(), em = extMat.getContext('2d');
   for (const s of t.ext.sides) {
     const sil = silPath(s.silhouette);
+    if (extK) alignSide(ec, extK, s);
     for (const h of s.hint) eraseHint(ec, h);
     if (blankExt) fillGaps(ec, blankExt, s.bbox, sil);
     if (pages.ext) bleedEdges(ec, s.bbox, sil);
