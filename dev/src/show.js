@@ -429,15 +429,21 @@ const egg = makeEgg({ scene, camera, canvas, viewHalf: () => viewHalf, busy: () 
 window.addEventListener('resize', resize);
 resize();
 let last = performance.now(), lastSky = -1e9, skyNow = {}, lastEgg = performance.now(), last0 = performance.now();
+// 초당 FPS장만 그림 (기본 30: 60Hz 화면에서 한 번 걸러 그림. 차가 천천히 달려 차이가 거의 안 보이고 일은 절반). ?fps=60이면 매번
+const FPS = +(params.get('fps') || 30), FRAME_MS = 1000 / FPS;
+let lastDraw = -1e9, countText = '';
 renderer.setAnimationLoop(() => {
   const now = performance.now();
+  if (now - lastDraw < FRAME_MS - 4) return; // 화면 주기(16.7ms) 흔들림 여유 4ms
+  lastDraw = now;
   const dt = Math.min(0.1, (now - last) / 1000) * SPEED;
   last = now;
   step(dt);
   egg.update(Math.min(0.1, (now - lastEgg) / 1000)); lastEgg = now;
   if (now - lastSky > 200) { lastSky = now; skyNow = skyClock(); backdrop.apply(skyNow, cars); backdrop.sun.intensity *= decor.sunFactor(); }
   decor.update(Math.min(0.1, (now - last0) / 1000), skyNow); last0 = now;
-  $('count').textContent = `지금 달리는 차 ${realCars().length}대`;
+  const ct = `지금 달리는 차 ${realCars().length}대`;
+  if (ct !== countText) { countText = ct; $('count').textContent = ct; }
   renderer.render(scene, camera);
 });
 fillSamples();

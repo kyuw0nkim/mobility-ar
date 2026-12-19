@@ -8,7 +8,7 @@
 //  - 눈과 비는 함께 켜지지 않음 (하나를 켜면 다른 것은 꺼짐). 크리스마스는 눈·비와 같이 켤 수 있음
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { NAMES, DIR } from './show-backdrop.js';
+import { NAMES, DIR, css, setLayerOpacity } from './show-backdrop.js';
 
 export const DECORS = [
   { id: 'snow', label: '눈', icon: '❄️' },
@@ -46,6 +46,7 @@ export function makeDecor({ scene, backdrop, params, addWalker, removeWalker }) 
   const wx = $('wx'), g = wx.getContext('2d');
   let W = 0, H = 0;
   const flakes = [], drops = [], splashes = [];
+  let wxDirty = true;
   function resize() {
     const dpr = Math.min(1.5, window.devicePixelRatio || 1);
     W = window.innerWidth; H = window.innerHeight;
@@ -63,8 +64,13 @@ export function makeDecor({ scene, backdrop, params, addWalker, removeWalker }) 
     }
   }
   function drawWeather(dt, t) {
-    g.clearRect(0, 0, W, H);
     const sA = level.snow, rA = level.rain;
+    // 눈·비가 다 꺼져 있으면 날씨 캔버스를 한 번 지우고 숨긴 뒤 더 그리지 않음
+    const live = sA > 0.01 || rA > 0.01;
+    css(wx, 'display', live ? '' : 'none');
+    if (!live) { splashes.length = 0; if (wxDirty) { g.clearRect(0, 0, W, H); wxDirty = false; } return; }
+    wxDirty = true;
+    g.clearRect(0, 0, W, H);
     if (sA > 0.01) {
       g.fillStyle = '#fff';
       for (const f of flakes) {
@@ -187,10 +193,12 @@ export function makeDecor({ scene, backdrop, params, addWalker, removeWalker }) 
     const r = level.rain, s = level.snow;
     const br = 1 - 0.2 * r - 0.03 * s, sat = 1 - 0.3 * r - 0.1 * s;
     const f = `brightness(${br.toFixed(3)}) saturate(${sat.toFixed(3)})`;
-    for (const id of ['bg', 'fg', 'view']) $(id).style.filter = r + s > 0.01 ? f : '';
-    $('overcast').style.opacity = String(Math.max(0.78 * r, 0.45 * s) * (1 - 0.8 * (skyW.night || 0))); // 밤엔 원래 어두운 하늘 그대로
-    $('overcast').style.background = r >= s ? 'linear-gradient(180deg, #6f7b88, #a4adb6 52%, #a4adb6)' : 'linear-gradient(180deg, #b9c6d3, #e3e9ef 52%, #e3e9ef)';
-    $('clouds').style.filter = r + s > 0.01 ? `grayscale(${Math.max(r, s * 0.6).toFixed(2)}) brightness(${(1 - 0.25 * r).toFixed(2)})` : '';
+    for (const id of ['bg', 'fg', 'view']) css($(id), 'filter', r + s > 0.01 ? f : '');
+    const oc = Math.max(0.78 * r, 0.45 * s) * (1 - 0.8 * (skyW.night || 0)); // 밤엔 원래 어두운 하늘 그대로
+    css($('overcast'), 'opacity', String(Math.round(oc * 1000) / 1000));
+    css($('overcast'), 'display', oc > 0 ? '' : 'none');
+    css($('overcast'), 'background', r >= s ? 'linear-gradient(180deg, #6f7b88, #a4adb6 52%, #a4adb6)' : 'linear-gradient(180deg, #b9c6d3, #e3e9ef 52%, #e3e9ef)');
+    css($('clouds'), 'filter', r + s > 0.01 ? `grayscale(${Math.max(r, s * 0.6).toFixed(2)}) brightness(${(1 - 0.25 * r).toFixed(2)})` : '');
   }
 
   // ---------- 매 프레임 ----------
@@ -205,7 +213,7 @@ export function makeDecor({ scene, backdrop, params, addWalker, removeWalker }) 
     for (const [d, layers] of Object.entries(imgs)) for (const ims of Object.values(layers)) NAMES.forEach((n, i) => {
       const a = level[d] * (skyW[n] || 0), im = ims[i];
       if (a > 0 && !im.src) im.src = im.dataset.src;
-      im.style.opacity = String(Math.round(a * 1000) / 1000);
+      setLayerOpacity(im, a);
     });
     bulbMat.uniforms.t.value = t;
     bulbMat.uniforms.k.value = level.xmas * (0.55 + 1.1 * (skyW.night || 0) + 0.5 * (skyW.sunset || 0));
