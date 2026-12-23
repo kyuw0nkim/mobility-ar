@@ -28,7 +28,7 @@ try {
   await page.goto(`${BASE}/research.html`);
   await page.fill('#token', 'wrong-token-wrong-token'); await page.click('#open');
   await page.waitForFunction(() => document.getElementById('keyErr').textContent);
-  check(await page.isHidden('#dlBox') && /열쇠/.test(await page.textContent('#keyErr')), '틀린 열쇠 → 안 열림');
+  check(await page.isHidden('#dlBox') && /암호가 맞지 않아요/.test(await page.textContent('#keyErr')), '틀린 암호 → 안 열림');
   await page.fill('#token', TOKEN); await page.click('#open');
   await page.waitForSelector('#dlBox:not([hidden])');
   check(/1 \/ 300대/.test(await page.textContent('#meters')), `쌓인 양 보임 (${(await page.textContent('#meters')).replace(/\s+/g, ' ')})`);

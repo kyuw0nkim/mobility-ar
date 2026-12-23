@@ -18,7 +18,7 @@
 //  POST ?a=keep {vehicle, ext, int, name?, sid?, dev}   찍은 차를 보관함에만 (미리보기가 뜰 때 태블릿이 보냄) → {rid}
 //  POST ?a=add 에 rid가 있으면 그 보관함 항목에 퍼레이드 차 번호(car)만 덧붙임. 없으면(보관이 실패했거나 예전 태블릿) 그 차를 새로 보관
 //  POST ?a=log {k: visit|home|show, ...}   관람 기록 한 줄 (이름·IP는 저장하지 않음) → rlog:<k> 목록 끝에
-//  연구용 읽기·지우기 (머리글 Authorization: Bearer <RESEARCH_TOKEN>, 16자 이상. 관리자 암호 4300으로는 안 열림):
+//  연구용 읽기·지우기 (머리글 Authorization: Bearer <RESEARCH_TOKEN>, 4자 이상. 관리자 암호 4300으로는 안 열림. 한 시간에 20번 틀리면 잠김):
 //  GET  ?a=rlist&what=visit|home|show|cars&start=0&n=500   기록 또는 보관한 차 목록 (오래된 것부터)
 //  GET  ?a=rimg&id=&k=ext|int|name                         보관한 도안 사진
 //  POST ?a=rdel {ids: [...]} 또는 {all: true}              보관한 차 지우기 (보호자 요청·보관 기간 끝). id는 보관 번호나 퍼레이드·QR 차 번호 → {n, ids: 지운 보관 번호}
@@ -115,10 +115,12 @@ function makeHandler(getRedis = upstash, {
   maxCars = () => +process.env.RESEARCH_MAX_CARS || ARCH_MAX,
   maxLogs = (k) => (k === 'visit' && +process.env.RESEARCH_MAX_VISITS) || LOG_MAX[k],
 } = {}) {
-  // 연구용 열쇠: 16자 이상이 설정돼 있고 머리글이 같을 때만
-  const tokenOk = (req) => {
+  // 연구용 암호: 4자 이상이고 관리자 암호(4300)와 다를 때만. 머리글이 같아야 열림
+  // 짧은 암호도 쓸 수 있게(2026-12-23 결정) 틀린 시도를 셈: 한 시간에 FAIL_MAX번 틀리면 그 시간 동안은 맞아도 안 열림
+  const FAIL_MAX = 20;
+  const tokenSame = (req) => {
     const t = token();
-    if (!t || t.length < 16) return false;
+    if (!t || t.length < 4 || t === pin() || t === '4300') return false;
     const got = Buffer.from(String(req.headers.authorization || ''));
     const want = Buffer.from(`Bearer ${t}`);
     return got.length === want.length && require('crypto').timingSafeEqual(got, want);
@@ -134,6 +136,18 @@ function makeHandler(getRedis = upstash, {
     if (!redis) return send(503, { error: 'no-store', message: '자랑하기 저장소가 아직 연결되지 않았어요' });
     const q = new URL(req.url, 'http://x').searchParams;
     const a = q.get('a') || 'list';
+    const tokenOk = async () => {
+      const [fails] = await redis([['GET', 'rfail']]);
+      if (+fails >= FAIL_MAX) return 'locked';
+      if (tokenSame(req)) return true;
+      const [n] = await redis([['INCR', 'rfail']]);
+      if (n === 1) await redis([['EXPIRE', 'rfail', 3600]]);
+      return false;
+    };
+    const tokenDeny = async () => {
+      const ok = await tokenOk();
+      return ok === true ? null : send(ok === 'locked' ? 429 : 403, { error: ok === 'locked' ? 'locked' : 'token' });
+    };
     // 보관함에 차 하나 넣는 명령 (상한에 닿으면 ok: false, full: true → 퍼레이드에만)
     const archiveCmds = async (id, meta, { ext, int, name, sid }) => {
       const [n] = await redis([['LLEN', 'rarch:list']]);
@@ -147,7 +161,7 @@ function makeHandler(getRedis = upstash, {
     };
     // 연구용 읽기 (열쇠 필요, 캐시 안 함)
     const researchGet = async (a, q) => {
-      if (!tokenOk(req)) return send(403, { error: 'token' });
+      { const d = await tokenDeny(); if (d !== null) return d; }
       if (a === 'rstat') {
         const [cars, visit, home, show] = await redis([['LLEN', 'rarch:list'], ...LOG_KINDS.map((k) => ['LLEN', `rlog:${k}`])]);
         return send(200, { on: research(), cars, logs: { visit, home, show }, max: { cars: maxCars(), visit: maxLogs('visit'), home: maxLogs('home'), show: maxLogs('show') } });
@@ -280,7 +294,7 @@ function makeHandler(getRedis = upstash, {
         return send(200, { ok: true });
       }
       if (a === 'rprune') {
-        if (!tokenOk(req)) return send(403, { error: 'token' });
+        { const d = await tokenDeny(); if (d !== null) return d; }
         const logs = body.logs || {}, cars = Array.isArray(body.cars) ? body.cars : [];
         if (!cars.every((x) => ID_RE.test(x)) || !Object.entries(logs).every(([k, n]) => LOG_KINDS.includes(k) && Number.isInteger(n) && n >= 0)) return send(400, { error: 'bad' });
         // 내려받은 앞쪽 n줄만 지움 (그사이 뒤에 붙은 새 줄은 남음)
@@ -292,7 +306,7 @@ function makeHandler(getRedis = upstash, {
         return send(200, { ok: true });
       }
       if (a === 'rdel') {
-        if (!tokenOk(req)) return send(403, { error: 'token' });
+        { const d = await tokenDeny(); if (d !== null) return d; }
         let ids;
         if (body.all === true) [ids] = await redis([['LRANGE', 'rarch:list', 0, -1]]);
         else if (Array.isArray(body.ids) && body.ids.length && body.ids.every((x) => ID_RE.test(x))) {

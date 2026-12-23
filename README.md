@@ -161,7 +161,7 @@ WebXR·ARCore 없이 일반 카메라(getUserMedia)로 동작하므로 갤럭시
 **켜기 전에:** 기관 IRB 확인(심의 면제 여부 포함), 전시장 연구 안내문, 과학관과 수집·보관 주체 정하기.
 이름·IP 같은 식별 정보 없이 모으는 비식별 자료라 관람객에게 따로 동의를 받지 않아요(2026-12-17 결정). 켜져 있으면 도안을 찍은 차는 [자랑하기]를 안 해도 모두 보관함에 들어가요.
 
-- **켜기:** Vercel → Settings → Environment Variables에 `RESEARCH_KEEP` = `1`, `RESEARCH_TOKEN` = 16자 넘는 무작위 글(예: `openssl rand -hex 24`, 저장소·README에 적지 않기) → Redeploy.
+- **켜기:** Vercel → Settings → Environment Variables에 `RESEARCH_KEEP` = `1`, `RESEARCH_TOKEN` = 연구용 암호(4자 이상, 관리자 암호 4300과 달라야 함. 한 시간에 20번 틀리면 그 시간 동안 잠김. 저장소·README에 적지 않기) → Redeploy.
   끄려면 `RESEARCH_KEEP`을 지우고 Redeploy (이미 모은 것은 남아요).
 - **모으는 것** (이름·IP 없음. 관람 한 번마다 무작위 번호 `sid`):
   - 태블릿 관람 한 줄(`visit`): [시작하기]부터 처음 화면까지의 사건과 시각(초), 횟수(지붕 열림·바리케이드 정지·위치 다시 맞추기·미리보기 안쪽 보기 등), 내 차/기본 차, 보낸 차 번호,

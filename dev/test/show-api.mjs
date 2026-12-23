@@ -115,10 +115,18 @@ check((await call('GET', `/api/show?a=car&id=${r2.json.id}`)).code === 200, '모
   check((await call2('POST', '/api/show?a=rdel', { all: true })).code === 403, '열쇠 없이 보관함 지우기 → 403');
   const rd = await call2('POST', '/api/show?a=rdel', { ids: [yes.json.id] }, A);
   check(rd.json.n === 1 && (await call2('GET', '/api/show?a=rlist&what=cars', null, A)).json.total === 1 && (await call2('GET', `/api/show?a=rimg&id=${yes.json.id}&k=ext`, null, A)).code === 404, '보관한 차 지우기 (보호자 요청)');
-  const shortTok = makeHandler(() => r2, { research: () => true, token: () => 'short' });
-  const res2 = { h: {}, setHeader() {}, end(b) { this.b = b; } };
-  await shortTok(Object.assign(Readable.from([]), { method: 'GET', url: '/api/show?a=rlist&what=visit', headers: { authorization: 'Bearer short' } }), res2);
-  check(res2.statusCode === 403, '열쇠가 16자보다 짧으면 아예 안 열림');
+  const tryTok = async (tok, sent, r = memoryRedis()) => {
+    const h = makeHandler(() => r, { research: () => true, token: () => tok });
+    const rs = { h: {}, setHeader() {}, end(b) { this.b = b; } };
+    await h(Object.assign(Readable.from([]), { method: 'GET', url: '/api/show?a=rstat', headers: { authorization: `Bearer ${sent}` } }), rs);
+    return rs.statusCode;
+  };
+  check(await tryTok('2512', '2512') === 200, '짧은 연구 암호(4자)도 열림');
+  check(await tryTok('abc', 'abc') === 403, '3자 이하 암호는 아예 안 열림');
+  check(await tryTok('4300', '4300') === 403, '연구 암호를 관리자 암호 4300으로 두면 안 열림');
+  const rl = memoryRedis();
+  for (let i = 0; i < 20; i++) await tryTok('2512', String(1000 + i), rl);
+  check(await tryTok('2512', '2512', rl) === 429, '한 시간에 20번 틀리면 맞는 암호도 잠김');
 }
 // 무료 저장소를 지키는 상한·쌓인 양·내려받은 만큼 비우기
 {
