@@ -41,13 +41,21 @@ const skyClock = makeClock(SKY_MODE, +(params.get('cycle') || 0));
 const backdrop = makeBackdrop({ scene, renderer, camera });
 
 // 구름 (HTML)
+const clouds = [];
 for (let i = 0; i < 6; i++) {
   const c = document.createElement('div'); c.className = 'cloud';
   const w = 120 + Math.random() * 160;
   c.style.width = `${w}px`; c.style.top = `${4 + Math.random() * 26}vh`; c.style.opacity = String(0.7 + Math.random() * 0.3);
-  const dur = 110 + Math.random() * 90;
-  c.style.animationDuration = `${dur}s`; c.style.animationDelay = `${-Math.random() * dur}s`;
+  // 움직임은 CSS 애니메이션이 아니라 그리기 주기(초당 FPS장)에 맞춰 moveClouds가 옮김: CSS로 두면 구름 때문에 화면 겹 전체를 초당 60번 다시 합침
+  clouds.push({ el: c, dur: (110 + Math.random() * 90) * 1000, ph: Math.random() });
   $('clouds').appendChild(c);
+}
+function moveClouds(now) {
+  const w = window.innerWidth;
+  for (const k of clouds) {
+    const u = (now / k.dur + k.ph) % 1; // 왼쪽 화면 밖 → 오른쪽 화면 밖 (예전 CSS: -30vw → 130vw)
+    k.el.style.transform = `translate3d(${Math.round((-0.3 + 1.6 * u) * w)}px,0,0)`;
+  }
 }
 
 // ---------- 고리 (앞 차로 → 화면 밖에서 돌아 → 뒤 차로 → 화면 밖에서 돌아 → 앞 차로) ----------
@@ -118,8 +126,23 @@ function setTag(c, isNew) {
   c.obj.add(sp);
   c.tag = sp; c.tagNew = isNew;
 }
+// 차에 입히는 도안 그림은 반 크기로 (A4 원본 4px/mm 그대로면 차 한 대에 그림 4장, 그래픽 메모리 약 21MB.
+// 화면 속 차는 가로 200px 남짓이라 반으로 줄여도 티가 안 남). 원본(painted)은 차 사진·QR 카드용으로 그대로 둠
+const TEX_SCALE = +(params.get('tex') || 0.5);
+const halfCache = new WeakMap();
+function shrink(cv) {
+  if (!cv || TEX_SCALE >= 1) return cv;
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(cv.width * TEX_SCALE)); c.height = Math.max(1, Math.round(cv.height * TEX_SCALE));
+  const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(cv, 0, 0, c.width, c.height);
+  return c;
+}
+function forParade(painted) {
+  if (!halfCache.has(painted)) halfCache.set(painted, { ...painted, ext: shrink(painted.ext), int: shrink(painted.int), extMat: shrink(painted.extMat), intMat: shrink(painted.intMat) });
+  return halfCache.get(painted);
+}
 function makeCarObj(painted) {
-  const g = makeDrawnCar({ length: CAR_LEN }, painted, { envMap }); // 그림자는 차 밑 바닥 그림자 (진짜 그림자는 무거워서 안 씀)
+  const g = makeDrawnCar({ length: CAR_LEN }, forParade(painted), { envMap }); // 그림자는 차 밑 바닥 그림자 (진짜 그림자는 무거워서 안 씀)
   scene.add(g);
   return g;
 }
@@ -426,6 +449,26 @@ const egg = makeEgg({ scene, camera, canvas, shadowLevel: backdrop.shadowLevel, 
 window.addEventListener('resize', resize);
 resize();
 let last = performance.now(), lastSky = -1e9, skyNow = {}, lastEgg = performance.now(), last0 = performance.now();
+// ?stats=1: 기기에서 재 보기용 숫자 (초당 장수·그리기 호출·삼각형·그래픽 자원·JS 메모리), 1초마다 갱신
+const stats = params.get('stats') ? (() => {
+  const el = document.createElement('div');
+  el.style.cssText = 'position:fixed;left:8px;top:8px;z-index:20;background:rgba(0,0,0,.65);color:#fff;font:600 14px/1.45 monospace;padding:6px 10px;border-radius:8px;white-space:pre;pointer-events:none';
+  document.body.appendChild(el);
+  let n = 0, t0 = performance.now(), worst = 0, prev = 0;
+  return {
+    frame(now) {
+      n++; if (prev) worst = Math.max(worst, now - prev); prev = now;
+      if (now - t0 < 1000) return;
+      const i = renderer.info, mem = performance.memory;
+      el.textContent = [`fps ${(n * 1000 / (now - t0)).toFixed(1)}  (가장 긴 간격 ${worst.toFixed(0)}ms)`,
+        `그리기 ${i.render.calls}  삼각형 ${(i.render.triangles / 1000).toFixed(1)}k`,
+        `텍스처 ${i.memory.textures}  모양 ${i.memory.geometries}  차 ${cars.length}대`,
+        mem ? `JS 메모리 ${(mem.usedJSHeapSize / 1048576).toFixed(0)} / ${(mem.jsHeapSizeLimit / 1048576).toFixed(0)}MB` : 'JS 메모리 (이 브라우저는 안 알려 줌)',
+        `화면 ${innerWidth}×${innerHeight} ×${devicePixelRatio}`].join('\n');
+      n = 0; t0 = now; worst = 0;
+    },
+  };
+})() : null;
 // 초당 FPS장만 그림 (기본 30: 60Hz 화면에서 한 번 걸러 그림. 차가 천천히 달려 차이가 거의 안 보이고 일은 절반). ?fps=60이면 매번
 const FPS = +(params.get('fps') || 30), FRAME_MS = 1000 / FPS;
 let lastDraw = -1e9, countText = '';
@@ -439,6 +482,8 @@ renderer.setAnimationLoop(() => {
   egg.update(Math.min(0.1, (now - lastEgg) / 1000)); lastEgg = now;
   if (now - lastSky > 200) { lastSky = now; skyNow = skyClock(); backdrop.apply(skyNow, cars); backdrop.sun.intensity *= decor.sunFactor(); }
   decor.update(Math.min(0.1, (now - last0) / 1000), skyNow); last0 = now;
+  moveClouds(now);
+  if (stats) stats.frame(now);
   const ct = `지금 달리는 차 ${realCars().length}대`;
   if (ct !== countText) { countText = ct; $('count').textContent = ct; }
   renderer.render(scene, camera);

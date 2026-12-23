@@ -10,11 +10,10 @@
 /*THEME*/
   html, body { overflow: hidden; background: #bfe3f5; }
   #sky { position: fixed; inset: 0; background: linear-gradient(180deg, #8fd0f0 0%, #c9ecfb 55%, #eaf7fd 100%); }
-  .cloud { position: fixed; height: 46px; border-radius: 46px; background: var(--cloud, #fff); animation: drift linear infinite; }
+  .cloud { position: fixed; height: 46px; border-radius: 46px; background: var(--cloud, #fff); left: 0; will-change: transform; }
   .cloud::before, .cloud::after { content: ""; position: absolute; background: inherit; border-radius: 50%; }
   .cloud::before { width: 60%; height: 150%; left: 14%; top: -62%; }
   .cloud::after { width: 42%; height: 120%; right: 12%; top: -40%; }
-  @keyframes drift { from { transform: translateX(-30vw); } to { transform: translateX(130vw); } }
   #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 1; }
   /* 배경 겹: 하늘(CSS) → 별·해 → 구름 → bg 그림 → 차(canvas) → fg 그림(앞 나무) */
   #stars { position: fixed; left: 0; top: 0; opacity: 0; transition: opacity 1s; }
