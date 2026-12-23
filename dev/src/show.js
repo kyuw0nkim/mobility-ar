@@ -362,7 +362,7 @@ function renderAdmin() {
     const info = document.createElement('span'); info.textContent = `${vehicleName(m.vehicle)} · ${timeText(m.t)}${onScreen.has(m.id) ? ' · 달리는 중' : ''}`;
     const del = document.createElement('button'); del.className = 'btn danger small'; del.textContent = '지우기';
     del.onclick = async () => {
-      if (!confirm('이 차를 지울까요? 모니터와 집에서 보기에서 모두 사라져요.')) return;
+      if (!confirm('이 차를 퍼레이드에서 지울까요? 집에서 보기 링크는 7일 동안 그대로 보여요.')) return;
       const r = await adminCall('del', { pin, id: m.id }).catch(() => ({ ok: false }));
       if (!r.ok) { $('adminErr').textContent = '지우지 못했어요. 다시 해 주세요.'; return; }
       for (const c of realCars()) if (c.id === m.id) removeCar(c);
@@ -377,7 +377,7 @@ function renderAdmin() {
   }
 }
 $('adminClear').onclick = async () => {
-  if (!confirm('올라온 차를 모두 지울까요? 되돌릴 수 없어요.')) return;
+  if (!confirm('올라온 차를 모두 퍼레이드에서 지울까요? 되돌릴 수 없어요. 집에서 보기 링크는 7일 동안 그대로 보여요.')) return;
   const r = await adminCall('clear', { pin }).catch(() => ({ ok: false }));
   if (!r.ok) { $('adminErr').textContent = '지우지 못했어요. 다시 해 주세요.'; return; }
   for (const c of realCars()) removeCar(c);

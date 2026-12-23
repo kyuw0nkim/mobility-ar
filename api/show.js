@@ -7,8 +7,8 @@
 //  GET  ?a=car&id=         차 하나의 정보 (집에서 보기)
 //  GET  ?a=img&id=&k=ext|int|name  도안 사진 (JPEG) · 차 이름 그림 (투명 PNG). 한 번 올라가면 안 바뀌므로 오래 캐시
 //  POST ?a=add  {vehicle, ext, int, name?, dev}   (ext·int: JPEG base64 또는 data URL, 하나는 있어야 함. name: 오려 낸 손글씨 이름 PNG data URL, 없어도 됨) → {id}
-//  POST ?a=del  {id, pin}    관리자: 차 하나 지우기
-//  POST ?a=clear {pin}       관리자: 모두 지우기
+//  POST ?a=del  {id, pin}    관리자: 차 하나를 퍼레이드에서 빼기 (집에서 보기 링크는 7일이 될 때까지 그대로)
+//  POST ?a=clear {pin}       관리자: 모두 퍼레이드에서 빼기 (집에서 보기 링크는 그대로)
 //
 // 보관: 차마다 KEEP_DAYS일 뒤 저절로 사라짐. 저장하는 것은 도안 사진 두 장, 그 사진에서 오려 낸 손글씨 이름 그림, 차 종류뿐.
 //
@@ -308,19 +308,17 @@ function makeHandler(getRedis = upstash, {
         return send(200, { ok: true, n: ids.length, ids });
       }
       if (a === 'del' || a === 'clear') {
+        // 퍼레이드 목록(cars:recent)에서만 뺌. 차 정보·사진(car:*)은 남겨 두어 QR로 연 집에서 보기는 7일 동안 계속 보임
         if (String(body.pin || '') !== pin()) return send(403, { error: 'pin' });
-        let ids;
+        let n;
         if (a === 'del') {
           if (!ID_RE.test(body.id || '')) return send(400, { error: 'bad-id' });
-          ids = [body.id];
-          await redis([['LREM', 'cars:recent', 0, body.id]]);
+          [n] = await redis([['LREM', 'cars:recent', 0, body.id], ['INCR', 'cars:ver']]);
         } else {
-          [ids] = await redis([['LRANGE', 'cars:recent', 0, -1]]);
-          await redis([['DEL', 'cars:recent']]);
+          [n] = await redis([['LLEN', 'cars:recent']]);
+          await redis([['DEL', 'cars:recent'], ['INCR', 'cars:ver']]);
         }
-        const keys = ids.flatMap((id) => [`car:${id}`, `car:${id}:ext`, `car:${id}:int`, `car:${id}:name`]);
-        await redis([...(keys.length ? [['DEL', ...keys]] : []), ['INCR', 'cars:ver']]);
-        return send(200, { ok: true, n: ids.length });
+        return send(200, { ok: true, n });
       }
       return send(400, { error: 'bad-a' });
     } catch (e) {
