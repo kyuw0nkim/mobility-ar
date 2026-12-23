@@ -29,8 +29,6 @@ const SAMPLE_VEHICLES = ['taxi', 'pbv', 'truck'];
 const canvas = $('view');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 // 카메라: 배경 그림을 렌더한 Blender 카메라와 똑같이 (화각은 화면 비율에 따라 backdrop.resize가 정함)
 const camera = new THREE.PerspectiveCamera(CAM.fov, 16 / 9, 1, 900);
@@ -121,8 +119,7 @@ function setTag(c, isNew) {
   c.tag = sp; c.tagNew = isNew;
 }
 function makeCarObj(painted) {
-  const g = makeDrawnCar({ length: CAR_LEN }, painted, { envMap, groundShadow: false }); // 퍼레이드는 진짜 그림자를 그림
-  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; } });
+  const g = makeDrawnCar({ length: CAR_LEN }, painted, { envMap }); // 그림자는 차 밑 바닥 그림자 (진짜 그림자는 무거워서 안 씀)
   scene.add(g);
   return g;
 }
@@ -425,7 +422,7 @@ decor.onChange(renderDecor);
 renderDecor();
 
 // 숨은 기능: 오른쪽 아파트 3번 터치 → 직원이 나와 손 흔들고 크레딧
-const egg = makeEgg({ scene, camera, canvas, viewHalf: () => viewHalf, busy: () => !!arriveNow || !$('pick').hidden || arriving || !$('adminModal').hidden || !$('pinModal').hidden });
+const egg = makeEgg({ scene, camera, canvas, shadowLevel: backdrop.shadowLevel, viewHalf: () => viewHalf, busy: () => !!arriveNow || !$('pick').hidden || arriving || !$('adminModal').hidden || !$('pinModal').hidden });
 window.addEventListener('resize', resize);
 resize();
 let last = performance.now(), lastSky = -1e9, skyNow = {}, lastEgg = performance.now(), last0 = performance.now();

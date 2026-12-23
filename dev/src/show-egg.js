@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'; // staff.glb는 meshopt로 줄여 둠
 import { postLog } from './research.js';
+import { blobShadow } from './show-backdrop.js';
 
 const DIR = 'parade/';
 // 오른쪽 아파트들 (parade_bg.py props()와 같은 자리: 가운데 x·y, 폭, 높이; 깊이 10, 옥상 +3)
@@ -36,20 +37,26 @@ export function parseCredits(text) {
 }
 const FALLBACK = '# 만든 사람들';
 
-export function makeEgg({ scene, camera, canvas, viewHalf, busy }) {
+export function makeEgg({ scene, camera, canvas, viewHalf, busy, shadowLevel = () => 1 }) {
   const $ = (id) => document.getElementById(id);
   // ---------- 캐릭터 ----------
   const holder = new THREE.Group(); // z 위 좌표로 바꾸는 겹 (glTF는 y가 위)
   holder.visible = false;
   holder.scale.setScalar(SIZE);
   scene.add(holder);
-  let mixer = null, acts = null, cur = null; // 동작: idle·walk·wave
+  let mixer = null, acts = null, cur = null, blob = null; // 동작: idle·walk·wave
   // 숨은 기능용이라 급하지 않음: 차·배경을 먼저 받고 조금 뒤에 받음
   setTimeout(() => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(`${DIR}staff.glb`, (g) => {
     const m = g.scene;
     m.rotation.x = Math.PI / 2; // glTF(y 위) → 장면(z 위)
-    m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; } });
+    m.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
+    // 발밑 바닥 그림자 (둥글게: 걸을 때·돌 때 모두 맞게). 크기는 holder에 붙이기 전(모델 단위)에 잼
+    const bb = new THREE.Box3().setFromObject(m), sz = bb.getSize(new THREE.Vector3());
     holder.add(m);
+    const r = Math.max(sz.x, sz.y) * 1.3;
+    blob = blobShadow(r, r);
+    blob.position.z = 0.01 / SIZE;
+    holder.add(blob);
     mixer = new THREE.AnimationMixer(m);
     acts = {};
     for (const c of g.animations) { const a = mixer.clipAction(c); a.setEffectiveWeight(0); a.play(); acts[c.name] = a; }
@@ -155,6 +162,7 @@ export function makeEgg({ scene, camera, canvas, viewHalf, busy }) {
       if (x > xT + 26) { state = 'idle'; holder.visible = false; play('idle', 0); return; }
     }
     holder.position.set(x, SIDEWALK_Y, SIDEWALK_Z);
+    if (blob) blob.material.opacity = shadowLevel();
     holder.rotation.z = face * D2R;
     if (mixer) mixer.update(dt);
     if (!bubble.hidden) { // 말풍선: 머리 위

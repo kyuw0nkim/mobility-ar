@@ -8,7 +8,7 @@
 //  - 눈과 비는 함께 켜지지 않음 (하나를 켜면 다른 것은 꺼짐). 크리스마스는 눈·비와 같이 켤 수 있음
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { NAMES, DIR, css, setLayerOpacity } from './show-backdrop.js';
+import { NAMES, DIR, css, setLayerOpacity, blobShadow } from './show-backdrop.js';
 
 export const DECORS = [
   { id: 'snow', label: '눈', icon: '❄️' },
@@ -148,8 +148,12 @@ export function makeDecor({ scene, backdrop, params, addWalker, removeWalker }) 
     if (!src || deer || !on.has('xmas')) return;
     const m = src.clone(true);
     m.rotation.x = Math.PI / 2; // glTF(y 위) → 장면(z 위). 얼굴 +x = 가는 쪽
-    m.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    // 바닥 그림자: 몸통 크기에 맞춘 타원 (진하기는 차와 함께 backdrop.apply가 맞춤). 크기는 겹에 넣기 전(모델 단위)에 잼
+    const bb = new THREE.Box3().setFromObject(m), sz = bb.getSize(new THREE.Vector3()), mid = bb.getCenter(new THREE.Vector3());
     const obj = new THREE.Group(); obj.add(m); obj.scale.setScalar(DEER_SIZE);
+    const blob = blobShadow(sz.x * 1.25, sz.y * 1.6);
+    blob.position.set(mid.x, mid.y, 0.01 / DEER_SIZE);
+    obj.add(blob);
     const J = {};
     for (const n of ['body', 'neck', 'tail', 'legFL', 'legFR', 'legBL', 'legBR', 'kneeFL', 'kneeFR', 'kneeBL', 'kneeBR']) J[n] = m.getObjectByName(n);
     for (const n of Object.keys(J)) if (J[n]) J[n].userData.p0 = J[n].position.clone();

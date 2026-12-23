@@ -75,6 +75,22 @@ export function setLayerOpacity(im, a) {
   css(im, 'opacity', String(Math.round(a * 1000) / 1000));
   css(im, 'display', a > 0 ? '' : 'none');
 }
+// 둥글고 가장자리가 옅어지는 바닥 그림자 (sx×sy, 가운데가 가장 진함). 루돌프·캐릭터처럼 차가 아닌 것 밑에 깖
+let blobTex = null;
+export function blobShadow(sx, sy) {
+  if (!blobTex) {
+    const n = 64, cv = document.createElement('canvas'); cv.width = cv.height = n;
+    const c = cv.getContext('2d'), gr = c.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
+    gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(0.45, 'rgba(0,0,0,.4)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = gr; c.fillRect(0, 0, n, n);
+    blobTex = new THREE.CanvasTexture(cv);
+  }
+  const mat = new THREE.MeshBasicMaterial({ map: blobTex, color: 0x0b1220, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(sx, sy), mat);
+  m.renderOrder = -1;
+  m.name = 'groundShadow';
+  return m;
+}
 export const LAMP_X = [-140, -112, -84, -56, -28, 0, 28, 56, 84, 112, 140];
 // 차를 비추는 가로등 불빛은 화면 안 3개만 (불빛 하나마다 차 표면 모든 점에서 빛 계산을 더 하므로 저사양 기기에서 무거움).
 // 16:9 화면에서 보이는 가로등이 이 셋이고, 화면 밖 가로등 빛은 배경 그림에만 있음
@@ -92,18 +108,11 @@ export function makeBackdrop({ scene, renderer, camera }) {
   const hemi = new THREE.HemisphereLight(0xffffff, 0x8fb07a, 1.5);
   hemi.up.set(0, 0, 1); hemi.position.set(0, 0, 1);
   const sun = new THREE.DirectionalLight(0xfff4e0, 1.9);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -95, right: 95, top: 60, bottom: -60, near: 10, far: 400 });
-  sun.shadow.bias = -0.0004;
   scene.add(hemi, sun, sun.target);
   const lamps = LIT_LAMP_X.map((x) => { const l = new THREE.PointLight(0xffd9a0, 0, 42, 2); l.position.set(x, 9.3, 6.2); scene.add(l); return l; });
-  // 그림자만 받는 투명 바닥 (차도·인도 높이)
-  const shadowMat = new THREE.ShadowMaterial({ opacity: 0.35 });
-  for (const [w, y, z] of [[17, 0, 0.01], [3.4, -10.2, 0.51], [3.4, 10.2, 0.51]]) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(700, w), shadowMat);
-    m.position.set(0, y, z); m.receiveShadow = true; scene.add(m);
-  }
+  // 그림자: 해를 따라 그리는 진짜 그림자(모든 차를 한 번 더 그려야 해서 저사양 기기에서 무거움) 대신
+  // 차·루돌프·캐릭터 밑에 깐 부드러운 바닥 그림자(이름 groundShadow). 진하기는 시간대에 따라 (낮 1, 밤 옅게)
+  const state = { shadow: 1 };
 
   // 별·해 (CSS 하늘 위, bg 그림 뒤)
   const stars = $('stars'), sunDisc = $('sunDisc');
@@ -160,9 +169,12 @@ export function makeBackdrop({ scene, renderer, camera }) {
     sun.position.copy(tmp.dir).multiplyScalar(-200); sun.target.position.set(0, 0, 0);
     sun.color.copy(tmp.sunCol); sun.intensity = sunI;
     hemi.color.copy(tmp.sky); hemi.groundColor.copy(tmp.gnd); hemi.intensity = hemiI;
-    shadowMat.opacity = sh;
+    state.shadow = sh / LOOK.day.shadow;
     for (const l of lamps) l.intensity = lamp * 20;
-    for (const c of cars) c.obj.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) if (m.envMap) m.envMapIntensity = env; });
+    for (const c of cars) c.obj.traverse((o) => {
+      if (o.name === 'groundShadow') { o.material.opacity = state.shadow; return; }
+      if (o.material) for (const m of [].concat(o.material)) if (m.envMap) m.envMapIntensity = env;
+    });
     // CSS 하늘: 그림의 지평선(그림 높이 52%)에 맞춰
     const st = skyStops.map((c) => `#${c.getHexString()}`);
     const y0 = box.top, hz = box.top + box.height * 0.52;
@@ -176,5 +188,5 @@ export function makeBackdrop({ scene, renderer, camera }) {
     css(clouds, 'opacity', String(1 - 0.85 * (w.night || 0)));
     document.body.classList.toggle('night', (w.night || 0) > 0.5);
   }
-  return { resize, apply, addImage, sun, hemi };
+  return { resize, apply, addImage, sun, hemi, shadowLevel: () => state.shadow };
 }
