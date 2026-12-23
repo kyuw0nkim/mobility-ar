@@ -30,6 +30,7 @@ async function getAll(what) {
   for (let start = 0; ; start += PAGE[what]) {
     const r = await fetch(`${BASE}/api/show?a=rlist&what=${what}&start=${start}&n=${PAGE[what]}`, { headers: H });
     if (r.status === 403) throw new Error('열쇠가 맞지 않아요 (RESEARCH_TOKEN)');
+    if (r.status === 429) throw new Error('암호를 여러 번 틀려 한 시간 동안 잠겼어요');
     if (!r.ok) throw new Error(`${what} 받기 실패: HTTP ${r.status}`);
     const j = await r.json();
     items.push(...j.items);

@@ -15,7 +15,8 @@ let lastFresh = null; // 방금 서버에서 받은 것 (서버 비우기 때 �
 
 const api = async (a, opt = {}) => {
   const r = await fetch(`api/show?a=${a}`, { ...opt, headers: { Authorization: `Bearer ${token}`, ...(opt.body ? { 'Content-Type': 'application/json' } : {}) }, cache: 'no-store' });
-  if (r.status === 403) throw new Error('열쇠가 맞지 않아요.');
+  if (r.status === 403) throw new Error('암호가 맞지 않아요.');
+  if (r.status === 429) throw new Error('암호를 여러 번 틀려 한 시간 동안 잠겼어요. 잠시 뒤 다시 해 주세요.');
   return r;
 };
 const log = (s) => { $('log').textContent = s; };
@@ -27,7 +28,7 @@ $('token').onkeydown = (e) => { if (e.key === 'Enter') $('open').click(); };
 $('open').onclick = async () => {
   $('keyErr').textContent = '';
   token = $('token').value.trim();
-  if (!token) { $('keyErr').textContent = '열쇠를 넣어 주세요.'; return; }
+  if (!token) { $('keyErr').textContent = '암호를 넣어 주세요.'; return; }
   try {
     await showStat();
     if ($('remember').checked) localStorage.setItem(KEY, token); else localStorage.removeItem(KEY);
