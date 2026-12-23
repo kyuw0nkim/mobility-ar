@@ -44,10 +44,12 @@ check((await call('POST', '/api/show?a=add', { vehicle: 'taxi', ext: JPG, dev: '
 check((await call('POST', '/api/show?a=add', { vehicle: 'taxi', ext: JPG, dev: 'tabB' }, '9.9.9.9')).code === 200, '같은 전시장(같은 ip)의 다른 태블릿은 바로 보내도 됨');
 check((await call('POST', '/api/show?a=del', { id: r1.json.id, pin: '1111' })).code === 403, '틀린 암호로 지우기 → 403');
 check((await call('POST', '/api/show?a=del', { id: r1.json.id, pin: '4300' })).code === 200, '지우기');
-check((await call('GET', `/api/show?a=car&id=${r1.json.id}`)).code === 404 && !(await call('GET', '/api/show?a=list')).json.cars.some((c) => c.id === r1.json.id), '지운 차: 목록·집에서 보기 모두 없음');
+check(!(await call('GET', '/api/show?a=list')).json.cars.some((c) => c.id === r1.json.id), '지운 차: 퍼레이드 목록에서 빠짐');
+check((await call('GET', `/api/show?a=car&id=${r1.json.id}`)).code === 200 && (await call('GET', `/api/show?a=img&id=${r1.json.id}&k=ext`)).code === 200, '지운 차: 집에서 보기(차 정보·사진)는 7일 동안 그대로');
 check((await call('GET', '/api/show?a=car&id=../../x')).code === 400, '이상한 id → 400');
 const c = await call('POST', '/api/show?a=clear', { pin: '4300' });
 check(c.code === 200 && (await call('GET', '/api/show?a=list')).json.cars.length === 0, `모두 지우기 (${c.json.n}대)`);
+check((await call('GET', `/api/show?a=car&id=${r2.json.id}`)).code === 200, '모두 지우기 뒤에도 집에서 보기는 그대로');
 
 // 연구용 기록: 꺼져 있으면 아무것도 안 남김, 켜면 올라온 차 모두 보관함에, 기록은 열쇠로만 읽음
 {
@@ -109,7 +111,7 @@ check(c.code === 200 && (await call('GET', '/api/show?a=list')).json.cars.length
   check(ri.code === 200 && ri.h['content-type'] === 'image/jpeg' && ri.h['cache-control'] === 'no-store', '보관한 도안 사진 받기');
   // 퍼레이드에서 지우거나 7일이 지나도 보관함은 남음
   await call2('POST', '/api/show?a=clear', { pin: '4300' });
-  check((await call2('GET', `/api/show?a=car&id=${yes.json.id}`)).code === 404 && (await call2('GET', `/api/show?a=rimg&id=${yes.json.id}&k=ext`, null, A)).code === 200, '퍼레이드 모두 지우기 뒤에도 보관함은 그대로');
+  check(!(await call2('GET', '/api/show?a=list')).json.cars.some((c) => c.id === yes.json.id) && (await call2('GET', `/api/show?a=rimg&id=${yes.json.id}&k=ext`, null, A)).code === 200, '퍼레이드 모두 지우기 뒤에도 보관함은 그대로');
   check((await call2('POST', '/api/show?a=rdel', { all: true })).code === 403, '열쇠 없이 보관함 지우기 → 403');
   const rd = await call2('POST', '/api/show?a=rdel', { ids: [yes.json.id] }, A);
   check(rd.json.n === 1 && (await call2('GET', '/api/show?a=rlist&what=cars', null, A)).json.total === 1 && (await call2('GET', `/api/show?a=rimg&id=${yes.json.id}&k=ext`, null, A)).code === 404, '보관한 차 지우기 (보호자 요청)');

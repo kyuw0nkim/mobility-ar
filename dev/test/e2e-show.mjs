@@ -4,7 +4,7 @@
 //  3) 모니터: 새 차 도착 안내(QR) + NEW 차가 앞 차로로 들어옴, 예시 차는 빠짐
 //  4) 차를 14대 더 올림 → 모니터에는 최대 12대, 차끼리 겹치지 않음
 //  5) 집에서 보기(car.html): 3D 차, 이름. 없는 id는 '볼 수 없어요'
-//  6) 관리자: 틀린 암호 거절, 맞는 암호 → 목록에서 지우기 → 모니터·집에서 보기에서 사라짐
+//  6) 관리자: 틀린 암호 거절, 맞는 암호 → 목록에서 지우기 → 모니터에서만 빠지고 집에서 보기는 남음
 //  7) 저장소 연결 전(--no-store): 태블릿은 자랑하기 화면 없이 바로 처음 화면, 모니터는 안내
 // 먼저: node build.mjs && cp -r test/xr-mock dist/   (화면 사진: test/show-*.png)
 import { createRequire } from 'node:module';
@@ -179,8 +179,9 @@ try {
   await mon.waitForFunction((v) => !window.__raimShow.state().cars.some((c) => c.id === v), victim, { timeout: 5000 }).catch(() => {});
   ok(!(await mon.evaluate(() => window.__raimShow.state())).cars.some((c) => c.id === victim), '지운 차가 모니터에서 바로 빠짐');
   await home.goto(`http://localhost:8766/car.html?id=${victim}`);
-  await home.waitForFunction(() => document.querySelector('.gone'), null, { timeout: 8000 }).catch(() => {});
-  ok(/볼 수 없어요/.test(await home.textContent('body')), '지운 차의 집에서 보기 → 볼 수 없어요');
+  await home.waitForFunction(() => document.querySelector('canvas'), null, { timeout: 8000 }).catch(() => {});
+  await home.waitForTimeout(800);
+  ok(!(await home.$('.gone')) && !/볼 수 없어요/.test(await home.textContent('body')), '퍼레이드에서 지운 차도 집에서 보기는 그대로 보임');
   await mon.click('#adminClose');
   ok(monErr.length === 0, `모니터 오류 없음 ${JSON.stringify(monErr)}`);
   await mon.close(); await tab.close(); await home.close();
