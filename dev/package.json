@@ -9,6 +9,7 @@
   },
   "license": "ISC",
   "dependencies": {
+    "fflate": "^0.8.4",
     "js-aruco2": "^2.0.0",
     "qrcode-generator": "^1.4.4",
     "three": "^0.170.0"

@@ -56,7 +56,8 @@ for (const [entry, page, out, worker] of [['src/app.js', 'src/index.html', 'dist
 }
 
 // 내 차 자랑하기: 모니터 퍼레이드(show.html)·집에서 보기(car.html). 마커 인식이 필요 없어 aruco를 넣지 않음
-for (const [entry, page, out] of [['src/show.js', 'src/show.html', 'dist/show.html'], ['src/car-page.js', 'src/car.html', 'dist/car.html']]) {
+// 연구 데이터 받기(research.html): 연구 책임자가 브라우저에서 ZIP으로 받는 화면 (열쇠 RESEARCH_TOKEN)
+for (const [entry, page, out] of [['src/show.js', 'src/show.html', 'dist/show.html'], ['src/car-page.js', 'src/car.html', 'dist/car.html'], ['src/research-page.js', 'src/research.html', 'dist/research.html']]) {
   const js = await bundle(entry);
   const html = readFileSync(page, 'utf8').replace('/*THEME*/', () => themeLight).replace('<!--APP-->', () => `<script>\n${js}\n</script>`);
   writeFileSync(out, html);
@@ -110,7 +111,7 @@ self.addEventListener('fetch', (e) => {
 console.log('dist/manifest.webmanifest, dist/sw.js', VERSION);
 
 if (process.argv.includes('--publish')) {
-  for (const f of ['index.html', 'marker.html', 'show.html', 'car.html', 'manifest.webmanifest', 'sw.js']) copyFileSync(`dist/${f}`, `../${f}`);
+  for (const f of ['index.html', 'marker.html', 'show.html', 'car.html', 'research.html', 'manifest.webmanifest', 'sw.js']) copyFileSync(`dist/${f}`, `../${f}`);
   cpSync('dist/assets/pretendard-subset', '../assets/pretendard-subset', { recursive: true });
   mkdirSync('../api', { recursive: true });
   copyFileSync('dist/api/show.js', '../api/show.js');

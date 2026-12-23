@@ -192,6 +192,9 @@ WebXR·ARCore 없이 일반 카메라(getUserMedia)로 동작하므로 갤럭시
 
 #### 내려받기와 동선 지표
 
+- **브라우저로 받기 (명령 없이):** `https://mobility-ar.vercel.app/research.html` → `RESEARCH_TOKEN` 넣기 → [ZIP으로 내려받기] → 저장된 걸 확인하고 [받은 만큼 서버 비우기](명령의 `--prune`). 모니터 관리자 창 아래 '연구 데이터 받기' 링크로도 열려요.
+  ZIP 안은 아래 `research-data/` 폴더와 똑같아요. 서버를 비우므로 **다음에 받을 때는 지난번 ZIP을 먼저 골라** 지금까지 모은 전체를 ZIP 하나로 받아요(고르지 않으면 그사이 새로 쌓인 것만). 보호자 요청 지우기(차 번호)도 이 화면에서 되고, 지난번 ZIP을 골라 두면 그 차를 뺀 `…-deleted.zip`을 받아요.
+  표 만드는 코드는 `dev/src/research-table.js` 하나를 명령과 화면이 같이 써요. 시험: `node build.mjs && node test/e2e-research-page.mjs`.
 - `cd dev && RESEARCH_TOKEN=… node tools/research-export.mjs --prune` → `research-data/`에
   `visits.csv`(관람 한 번 = 한 줄: 단계별 시각 `t_*`, `scan_s`·`ar_s`·`to_align_s`, 횟수 `n_*`, 동선 지표, 집에서 다시 본 횟수 `home_*`),
   `pose.csv`(동선 한 점 = 한 줄, `seg` = 끊긴 데서 나눈 구간), `stays.csv`(머문 자리), `events.csv`, `home.csv`, `show.csv`, `cars.csv`, `images/`(보관한 도안), `raw/`(받은 그대로).
@@ -528,6 +531,7 @@ node test/show-api.mjs         # 내 차 자랑하기 서버: 올리기·목록�
 node build.mjs && cp -r test/xr-mock dist/ && node test/e2e-show.mjs   # 태블릿 자랑하기 → 모니터 도착·최대 12대·겹침 없음 → 집에서 보기 → 관리자 지우기 → 저장소 없을 때 (test/show-*.png)
 node build.mjs && cp -r test/xr-mock dist/ && node test/e2e-research.mjs   # 연구용 기록 켬: 관람 기록·동선·찍은 차 모두 보관함(자랑하기 안 해도)·집에서 보기 기록 (먼저 tools/make-sheet.mjs, test/xr-mock/make-frames.mjs)
 node test/research-export.mjs   # 가짜 기록 → 내려받기 → 지표·그림·지우기 (npm test에 들어 있음)
+node build.mjs && node test/e2e-research-page.mjs   # 연구 데이터 받기 화면(research.html): 열쇠 → ZIP → 서버 비우기 → 지난번 ZIP과 합치기 → 지우기
 node tools/serve.mjs 8766       # dist/ + 자랑하기 서버(메모리 저장소)로 직접 띄워 보기: localhost:8766/show.html (--no-store: 저장소 연결 전처럼)
 node test/map-check.mjs        # 지도 점검: 마커 하나를 지도에서 틀리게 두고(크기 4% 틀림·방향 천천히 변함) 이웃 2개씩 본 장면으로 찾아내는지
 cp -r test/xr-mock dist/ && node test/e2e-ar-mapcheck.mjs   # 가짜 ARCore로 지도 점검 화면: 2cm 틀린 마커는 노랑, ARCore로만 정한 마커는 주황 (test/e2e-ar-mapcheck.png)

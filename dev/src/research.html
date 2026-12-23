@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>연구 데이터 받기 · 도로 위의 상상</title>
+<style>
+/*THEME*/
+  body { background: #eef4f9; color: var(--fg); font-family: var(--font); margin: 0; }
+  main { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; display: grid; gap: 18px; }
+  h1 { color: var(--c-301); font-size: 1.6rem; margin: 0; }
+  h2 { color: var(--c-301); font-size: 1.15rem; margin: 0 0 10px; }
+  section { background: #fff; border-radius: var(--radius); padding: 20px 22px; box-shadow: 0 6px 24px rgba(40,52,66,.08); }
+  p { margin: 6px 0; line-height: 1.55; }
+  .hint { color: var(--fg-3); font-size: .9rem; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  input[type=password], input[type=text] { font: inherit; padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(0,68,139,.25); min-width: 0; flex: 1 1 220px; }
+  label.chk { display: flex; gap: 6px; align-items: center; color: var(--fg-2); font-size: .92rem; }
+  .meter { display: grid; grid-template-columns: 8.5em 1fr 7.5em; gap: 10px; align-items: center; margin: 8px 0; font-size: .95rem; }
+  .bar { height: 10px; border-radius: 6px; background: #e3ebf3; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--c-2985); border-radius: 6px; }
+  .bar i.warn { background: var(--warn); } .bar i.full { background: var(--stop); }
+  .meter span:last-child { text-align: right; font-variant-numeric: tabular-nums; color: var(--fg-2); }
+  .err { color: var(--stop); min-height: 1.3em; margin: 6px 0 0; }
+  .ok { color: #117a5d; }
+  #log { white-space: pre-wrap; font-size: .9rem; color: var(--fg-2); margin: 8px 0 0; }
+  .off-note { background: #fff6e5; color: #7a4b00; border-radius: 10px; padding: 8px 12px; font-size: .92rem; }
+  .btn.danger { background: #fde8e8; color: #b3261e; }
+  ol { margin: 6px 0; padding-left: 1.3em; line-height: 1.6; }
+</style>
+</head>
+<body>
+<main>
+  <h1>연구 데이터 받기</h1>
+  <section id="keyBox">
+    <h2>1. 열쇠 넣기</h2>
+    <p class="hint">Vercel에 넣은 <b>RESEARCH_TOKEN</b>이에요. 관리자 암호 4300으로는 열리지 않아요.</p>
+    <div class="row"><input id="token" type="password" autocomplete="off" placeholder="연구용 열쇠"><button class="btn primary" id="open">열기</button></div>
+    <label class="chk"><input type="checkbox" id="remember"> 이 컴퓨터에 열쇠 기억하기 (연구실 PC에서만)</label>
+    <p class="err" id="keyErr"></p>
+  </section>
+
+  <section id="statBox" hidden>
+    <h2>서버에 쌓인 양</h2>
+    <div id="offNote" class="off-note" hidden>지금 연구 기록이 꺼져 있어요(RESEARCH_KEEP). 이미 쌓인 것은 받을 수 있어요.</div>
+    <div id="meters"></div>
+    <p class="hint">한 칸이 차면 더 모으지 않아요(퍼레이드는 그대로). 붐빌 때는 2~3일에 한 번 받고 비워 주세요.</p>
+  </section>
+
+  <section id="dlBox" hidden>
+    <h2>2. 내려받기</h2>
+    <p><b>지난번에 받은 ZIP</b>이 있으면 먼저 골라 주세요. 지난번 것과 합쳐서 <b>지금까지 모은 전체</b>를 ZIP 하나로 받아요. 처음이면 비워 두면 돼요.</p>
+    <div class="row"><input type="file" id="prev" accept=".zip,application/zip"><span class="hint" id="prevInfo"></span></div>
+    <div class="row" style="margin-top:12px"><button class="btn primary lg" id="download">ZIP으로 내려받기</button></div>
+    <p id="log"></p>
+    <p class="err" id="dlErr"></p>
+  </section>
+
+  <section id="pruneBox" hidden>
+    <h2>3. 서버 비우기</h2>
+    <p>ZIP이 컴퓨터에 저장된 것을 확인한 뒤 눌러 주세요. 방금 받은 만큼만 서버에서 지워요(그사이 새로 쌓인 것은 남아요).</p>
+    <div class="row"><button class="btn danger" id="prune">받은 만큼 서버 비우기</button><span id="pruneMsg"></span></div>
+    <p class="err" id="pruneErr"></p>
+  </section>
+
+  <section id="delBox" hidden>
+    <h2>보호자가 지워 달라고 할 때</h2>
+    <p>QR 주소 끝의 차 번호(<code>id=</code> 뒤 10글자)를 넣어 주세요. 여러 대는 쉼표로 나눠요. 서버에서 그 차의 도안을 지워요.</p>
+    <p class="hint">위 2번에서 지난번 ZIP을 골라 두었거나 방금 받았다면, 그 차를 뺀 새 ZIP도 같이 받아요. 옛 ZIP 파일은 직접 지워 주세요.</p>
+    <div class="row"><input id="delIds" type="text" autocomplete="off" placeholder="예: y4uyrmz7xs"><button class="btn danger" id="del">지우기</button></div>
+    <p id="delMsg"></p>
+    <p class="err" id="delErr"></p>
+  </section>
+  <p class="hint">받은 ZIP에는 아이 그림이 들어 있어요. 연구 계획에 적은 곳(암호 걸린 저장소 등)에만 두고 백업해 주세요. 열 설명은 저장소 README '연구용 기록', 그림은 ZIP을 푼 폴더에서 <code>python3 tools/research-plots.py 폴더</code>.</p>
+</main>
+<!--APP-->
+</body>
+</html>
