@@ -1,5 +1,5 @@
 # 퍼레이드 날씨·장식 겹 (관리자에서 켜고 끄는 눈·비·크리스마스): 배경 장면(parade_bg.py) 위에 장식만 얹어 렌더
-#   python3 tools/blender/decor_bg.py <출력 폴더> [--time=morning|day|sunset|night] [--scale=0.5] [--only=snow,rain,xmas]
+#   python3 tools/blender/decor_bg.py <출력 폴더> [--time=morning|day|sunset|night] [--scale=배율] [--only=snow,rain,xmas]
 #   → decor-<장식>-bg-<때>.webp (배경 그림 위·차 아래), decor-snow-fg-<때>.webp (앞 나무·덤불 위의 눈) + decor.json (반짝이 전구 자리)
 # 원래 장면은 모두 '구멍(holdout)'으로 두고 장식만 보이게 렌더 → 투명 PNG. 원래 물체는 빛·그림자·가림에는 그대로 쓰여서
 # 장식이 배경 그림과 같은 빛을 받고, 앞에 있는 가로등·나무 뒤로 알맞게 숨는다.
@@ -14,7 +14,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
 OUT = os.path.abspath(args[0] if args else 'out')
 TIME_ARG = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--time=')), 'day')
-SCALE = float(next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--scale=')), '0.5'))
+SCALE_ARG = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--scale=')), None)
+# 배경 그림(2880×1200) 대비 크기. 눈·비는 윤곽이 부드러워 절반이면 되고, 트리는 장식이 작아 배경과 같은 크기라야 흐리지 않음
+SCALES = {'snow': 0.5, 'rain': 0.5, 'xmas': 1.0}
 ONLY = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--only=')), 'snow,rain,xmas').split(',')
 SAMPLES = int(next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--samples=')), '40'))
 
@@ -179,6 +181,7 @@ BULBS = []  # 페이지에서 반짝일 전구 자리 [x, y, z, 색]
 BULB_COLS = ['#ff5a5a', '#ffd25a', '#5ad1ff', '#7dff8a', '#ff8ad8']
 def build_xmas():
     made = {'bg': [], 'fg': []}
+    rnd.seed(11)  # 눈·비를 같이 만들든 안 만들든 장식 자리가 같게 (decor.json과 네 때 그림이 맞게)
     k_glow = 2.5 if NIGHT else (1.6 if TIME == 'sunset' else 0.9)
     PINE, PINE2, TRUNK = mat('x_pine', '#2f7d4a', 0.7), mat('x_pine2', '#3f9659', 0.7), mat('x_trunk', '#6b4a33')
     RED, GOLD, BLUEB = mat('x_red', '#d9283a', 0.25), mat('x_gold', '#f2b632', 0.25), mat('x_blue', '#2f74d6', 0.25)
@@ -219,15 +222,16 @@ def build_xmas():
             if math.sin(a) < 0.2: BULBS.append([round(p[0], 2), round(p[1], 2), round(p[2], 2), ci])  # 앞쪽(카메라 쪽)만
         # 별
         sz = H * 0.07
+        sy = y - H * 0.06  # 트리 꼭대기 원뿔보다 앞(카메라 쪽): 가운데 두면 잎이 별을 뚫고 나와 가림
         vs = []
         for i in range(10):
             a = math.pi / 2 + 2 * math.pi * i / 10
             r = sz if i % 2 == 0 else sz * 0.45
-            vs.append((x + math.cos(a) * r, y - 0.25, top + sz * 0.6 + math.sin(a) * r))
+            vs.append((x + math.cos(a) * r, sy - 0.25, top + sz * 0.6 + math.sin(a) * r))
         f = bm.faces.new([bm.verts.new(v) for v in vs]); f.material_index = MI['x_star']
         ext = bmesh.ops.extrude_face_region(bm, geom=[f])
         for v in (g for g in ext['geom'] if isinstance(g, bmesh.types.BMVert)): v.co.y += 0.5
-        BULBS.append([x, y - 0.6, round(top + sz * 0.6, 2), -1])
+        BULBS.append([x, round(sy - 0.6, 2), round(top + sz * 0.6, 2), -1])
         # 선물 상자
         for i in range(6):
             a = rnd.uniform(-2.6, -0.5)  # 앞쪽
@@ -270,10 +274,10 @@ if not os.environ.get('NOHAZE_DECOR'): G['add_haze']()
 DEC_OBJS = [o for d in DECOR.values() for l in d.values() for o in l]
 for o in ORIG: o.is_holdout = True
 
-def render_layer(name, show):
+def render_layer(name, show, scale):
     for o in DEC_OBJS: o.hide_render = o not in show
     path = os.path.join(OUT, f'{name}.png')
-    G['render'](path, int(BG_W * SCALE), int(BG_H * SCALE), SAMPLES)
+    G['render'](path, int(BG_W * scale), int(BG_H * scale), SAMPLES)
     import numpy as np
     from PIL import Image
     a = np.array(Image.open(path).convert('RGBA'))
@@ -286,7 +290,7 @@ def render_layer(name, show):
 
 for d, layers in DECOR.items():
     for layer, objs in layers.items():
-        if objs: render_layer(f'decor-{d}-{layer}-{TIME}', set(objs))
+        if objs: render_layer(f'decor-{d}-{layer}-{TIME}', set(objs), float(SCALE_ARG) if SCALE_ARG else SCALES[d])
 if 'xmas' in DECOR:
     with open(os.path.join(OUT, 'decor.json'), 'w') as fp:
         json.dump({'bulbs': BULBS, 'cols': BULB_COLS}, fp)
