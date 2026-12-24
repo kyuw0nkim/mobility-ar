@@ -390,7 +390,7 @@ function carAt(ev) {
 let pickOpen = false, pickCar = null, holdUntil = 0;
 function showPick(c) {
   pickOpen = true; pickCar = c; pickedAt = performance.now();
-  holdUntil = pickedAt + 200; // 카드가 뜨는 동안은 3D를 쉬어 카드가 먼저 그려지게
+  holdUntil = pickedAt + 350; // 카드가 뜨는 동안은 3D를 쉬어 카드가 먼저 그려지게
   const card = cardOf(c);
   putShot($('pickShot'), card.shot);
   if (!card.shot) card.ready.then(() => { if (pickOpen && pickCar === c) putShot($('pickShot'), card.shot); });
