@@ -120,6 +120,19 @@ export async function paintFromServer(meta) {
 export function carPageUrl(id) { return new URL(`car.html?id=${id}`, location.href).href; }
 
 // QR 코드 SVG (글자 → 검은 칸)
+// 같은 QR을 칸 하나 = 1픽셀 그림으로 (키울 때는 CSS image-rendering: pixelated)
+export function qrCanvas(text, { margin = 2, color = '#111' } = {}) {
+  const q = qrcode(0, 'M');
+  q.addData(text);
+  q.make();
+  const n = q.getModuleCount(), cv = document.createElement('canvas');
+  cv.width = cv.height = n + margin * 2;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height);
+  c.fillStyle = color;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) c.fillRect(x + margin, y + margin, 1, 1);
+  return cv;
+}
 export function qrSvg(text, { margin = 2, color = '#111' } = {}) {
   const q = qrcode(0, 'M');
   q.addData(text);

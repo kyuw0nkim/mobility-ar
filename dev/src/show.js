@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { makeDrawnCar, carEnvironment } from './car-model.js';
 import { paintCar } from './car-paint.js';
 import { disposeObject } from './scene.js';
-import { listCars, paintFromServer, carPageUrl, qrSvg, adminCall, API } from './show-client.js';
+import { listCars, paintFromServer, carPageUrl, qrSvg, qrCanvas, adminCall, API } from './show-client.js';
 import { makeBackdrop, makeClock, CAM, LIT_LAMP_X } from './show-backdrop.js';
 import { makeEgg } from './show-egg.js';
 import { postLog } from './research.js';
@@ -155,6 +155,7 @@ function addCar({ id = null, t = 0, sample = false, painted, s, isNew = false })
   }
   place(c);
   cars.push(c);
+  if (!sample) cardQueue.push(c);
   return c;
 }
 function removeCar(c) {
@@ -274,6 +275,7 @@ async function nextArrival() {
     if (!lastList || !lastList.cars.some((c) => c.id === m.id)) throw new Error('지워짐');
     const car = addCar({ id: m.id, t: m.t, painted, s: 0, isNew: true });
     trim();
+    await Promise.race([cardOf(car).ready, new Promise((r) => setTimeout(r, 2000))]);
     showArrival(m, painted, car);
     await new Promise((r) => setTimeout(r, ARRIVE_MS));
     hideArrival();
@@ -285,9 +287,14 @@ async function nextArrival() {
 function entranceClear() {
   return !cars.some((c) => { const s = ((c.s % R) + R) % R; return s < GAP_MIN || s > R - 4; });
 }
-// 차 사진 (도착 안내·QR 카드): 이미 화면에 떠 있는 차를 같은 렌더러로 한 번 더 그려 옮겨 담음.
-// 사진용 GPU 연결을 새로 만들면(car-snapshot.js) 셰이더와 그림을 처음부터 다시 준비하느라 누른 순간 화면이 멈춤
-const photoScene = new THREE.Scene(), photoCam = new THREE.PerspectiveCamera(28, 640 / 450, 0.1, 100);
+// 차 카드(차 사진·QR)는 차가 들어올 때 미리 만들어 둠. 눌렀을 때 그리면 그래픽 장치가 일을 끝낼 때까지 화면이 멈춤 (저사양 기기에서 특히 김)
+//  - 사진: 이미 떠 있는 차를 같은 렌더러로 화면 밖 그림판에 한 번 더 그림 (새 GPU 연결·셰이더 없음)
+//  - 그린 것은 다 될 때까지 기다리지 않고 나중에 받아 옴 (readRenderTargetPixelsAsync)
+const SHOT_W = 640, SHOT_H = 450;
+const photoScene = new THREE.Scene(), photoCam = new THREE.PerspectiveCamera(28, SHOT_W / SHOT_H, 0.1, 100);
+const photoTarget = new THREE.WebGLRenderTarget(SHOT_W, SHOT_H, { samples: 4, colorSpace: THREE.SRGBColorSpace });
+photoTarget.texture.internalFormat = 'RGBA8'; // 모서리 다듬기(samples)용 그림판과 형식을 맞춤 (안 맞으면 빈 그림이 됨)
+photoTarget.isXRRenderTarget = true; // 화면에 그릴 때와 같은 색 변환(sRGB)을 쓰게 함 → 화면용 셰이더를 그대로 씀 (three 0.170)
 {
   const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-2, -3, 6);
   photoScene.add(new THREE.HemisphereLight(0xffffff, 0x667788, 1.8), sun);
@@ -295,36 +302,54 @@ const photoScene = new THREE.Scene(), photoCam = new THREE.PerspectiveCamera(28,
   for (let i = 0; i < LIT_LAMP_X.length; i++) photoScene.add(new THREE.PointLight(0xffffff, 0, 42, 2));
   photoCam.up.set(0, 0, 1);
 }
-function drawPhoto(c, out) {
+async function takePhoto(c) {
   const g = c.obj, home = g.parent, H = g.userData.shape.H;
-  const pr = renderer.getPixelRatio(), k = Math.min(1, canvas.width / out.width, canvas.height / out.height);
-  const w = Math.floor(out.width * k), h = Math.floor(out.height * k);
   const hidden = [], envs = [], shadows = [];
   g.traverse((o) => {
     if ((o === c.tag || o === c.ring) && o.visible) { o.visible = false; hidden.push(o); }
     if (o.name === 'groundShadow') { shadows.push([o.material, o.material.opacity]); o.material.opacity = 1; }
     if (o.material) for (const m of [].concat(o.material)) if (m.envMap) { envs.push([m, m.envMapIntensity]); m.envMapIntensity = 0.4; } // 밤에도 사진은 밝게
   });
+  const buf = new Uint8Array(SHOT_W * SHOT_H * 4);
+  let reading;
   try {
     photoScene.add(g); g.position.set(0, 0, 0); g.rotation.z = 0;
     photoCam.position.set(Math.cos(-2.2) * 25, Math.sin(-2.2) * 25, 8); photoCam.lookAt(0, 0, H * 0.42);
-    renderer.setViewport(0, 0, w / pr, h / pr);
+    renderer.setRenderTarget(photoTarget);
     renderer.render(photoScene, photoCam);
-    const x = out.getContext('2d');
-    x.clearRect(0, 0, out.width, out.height);
-    x.drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, out.width, out.height); // WebGL은 왼쪽 아래가 원점
+    reading = renderer.readRenderTargetPixelsAsync(photoTarget, 0, 0, SHOT_W, SHOT_H, buf);
   } finally {
+    renderer.setRenderTarget(null);
     for (const o of hidden) o.visible = true;
     for (const [m, v] of envs) m.envMapIntensity = v;
     for (const [m, v] of shadows) m.opacity = v;
     if (home) home.add(g); else photoScene.remove(g);
     place(c);
-    renderer.setViewport(0, 0, canvas.width / pr, canvas.height / pr);
-    renderer.render(scene, camera); // 같은 순간에 원래 장면으로 되돌려 그려서 깜박이지 않음
   }
+  await reading;
+  const cv = document.createElement('canvas'); cv.width = SHOT_W; cv.height = SHOT_H;
+  const x = cv.getContext('2d'), img = x.createImageData(SHOT_W, SHOT_H), d = img.data;
+  for (let y = 0; y < SHOT_H; y++) d.set(buf.subarray((SHOT_H - 1 - y) * SHOT_W * 4, (SHOT_H - y) * SHOT_W * 4), y * SHOT_W * 4); // WebGL은 아래 줄부터
+  for (let i = 0; i < d.length; i += 4) { const a = d[i + 3]; if (a > 0 && a < 255) for (let k = 0; k < 3; k++) d[i + k] = Math.min(255, d[i + k] * 255 / a); } // 투명도가 곱해진 색을 되돌림
+  x.putImageData(img, 0, 0);
+  return cv;
 }
-function showPhoto(c, out) {
-  try { drawPhoto(c, out); out.hidden = false; } catch (e) { out.hidden = true; }
+// 한 번에 한 대씩, 사이를 두고 만듦 (처음 켤 때 한꺼번에 몰리지 않게). 급하면(도착 안내·누름) 바로
+function cardOf(c) {
+  if (!c.card) c.card = { qr: qrCanvas(carPageUrl(c.id)), shot: null, ready: null };
+  if (!c.card.ready) c.card.ready = takePhoto(c).then((cv) => { c.card.shot = cv; }, () => { /* 사진 없이 QR만 */ });
+  return c.card;
+}
+const cardQueue = [];
+setInterval(() => {
+  if (pickOpen || !cardQueue.length) return;
+  const c = cardQueue.shift();
+  if (cars.includes(c)) cardOf(c);
+}, 400);
+function putShot(out, shot) {
+  const x = out.getContext('2d');
+  x.clearRect(0, 0, out.width, out.height);
+  if (shot) x.drawImage(shot, 0, 0);
 }
 // 손글씨 차 이름 (PNG로 바꾸지 않고 그대로 옮겨 그림)
 function nameCopy(src) {
@@ -335,7 +360,7 @@ function nameCopy(src) {
 }
 let arriveNow = null;
 function showArrival(m, painted, c) {
-  showPhoto(c, $('arriveShot'));
+  putShot($('arriveShot'), cardOf(c).shot);
   const who = $('arriveWho');
   who.innerHTML = '';
   if (painted.nameCanvas) who.appendChild(nameCopy(painted.nameCanvas));
@@ -348,35 +373,43 @@ function showArrival(m, painted, c) {
 // 달리는 차(관람객이 만든 차)를 누르면: 큰 QR로 '내 차 가져가기' (예시 차는 안 열림). 화면을 누르거나 20초 지나면 닫힘
 const PICK_MS = 20000;
 let pickTimer = 0, pickedAt = 0;
-const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), hitBox = new THREE.Box3(), hitAt = new THREE.Vector3();
 function carAt(ev) {
-  const r = canvas.getBoundingClientRect();
-  ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  ndc.set((ev.clientX / window.innerWidth) * 2 - 1, -(ev.clientY / window.innerHeight) * 2 + 1); // 캔버스는 늘 화면 전체
   ray.setFromCamera(ndc, camera);
-  const real = realCars();
-  const hit = ray.intersectObjects(real.map((c) => c.obj), true)[0];
-  if (!hit) return null;
-  return real.find((c) => { let o = hit.object; while (o) { if (o === c.obj) return true; o = o.parent; } return false; }) || null;
+  // 차를 둘러싼 상자로 판정 (삼각형마다 따지면 저사양 기기에서 느리고, 상자가 손가락으로 누르기도 쉬움)
+  let best = null, near = Infinity;
+  for (const c of realCars()) {
+    const { x, y } = c.obj.position, { L: len, W, H } = c.obj.userData.shape;
+    hitBox.min.set(x - len / 2, y - W / 2, 0); hitBox.max.set(x + len / 2, y + W / 2, H);
+    const p = ray.ray.intersectBox(hitBox, hitAt);
+    if (p && p.distanceTo(camera.position) < near) { near = p.distanceTo(camera.position); best = c; }
+  }
+  return best;
 }
+let pickOpen = false, pickCar = null, holdUntil = 0;
 function showPick(c) {
-  showPhoto(c, $('pickShot'));
+  pickOpen = true; pickCar = c; pickedAt = performance.now();
+  holdUntil = pickedAt + 200; // 카드가 뜨는 동안은 3D를 쉬어 카드가 먼저 그려지게
+  const card = cardOf(c);
+  putShot($('pickShot'), card.shot);
+  if (!card.shot) card.ready.then(() => { if (pickOpen && pickCar === c) putShot($('pickShot'), card.shot); });
   const who = $('pickWho'); who.innerHTML = '';
   if (c.painted.nameCanvas) who.appendChild(nameCopy(c.painted.nameCanvas));
   const sp = document.createElement('span'); sp.textContent = c.painted.nameCanvas ? vehicleName(c.painted.vehicle) : `멋진 ${vehicleName(c.painted.vehicle)}`; who.appendChild(sp);
-  $('pickQr').innerHTML = qrSvg(carPageUrl(c.id));
-  postLog({ k: 'show', ev: 'pick', car: c.id }); // 연구용 기록 (켰을 때만): 퍼레이드에서 이 차를 눌렀음
-  $('pick').hidden = false; pickedAt = performance.now();
-  requestAnimationFrame(() => $('pick').classList.add('on'));
+  $('pickQr').replaceChildren(card.qr);
+  $('pick').classList.add('on'); $('pick').setAttribute('aria-hidden', 'false');
   clearTimeout(pickTimer); pickTimer = setTimeout(hidePick, PICK_MS);
+  setTimeout(() => postLog({ k: 'show', ev: 'pick', car: c.id }), 300); // 연구용 기록 (켰을 때만): 퍼레이드에서 이 차를 눌렀음
 }
 function hidePick() {
   clearTimeout(pickTimer);
-  $('pick').classList.remove('on');
-  setTimeout(() => { if (!$('pick').classList.contains('on')) $('pick').hidden = true; }, 350);
+  pickOpen = false; pickCar = null;
+  $('pick').classList.remove('on'); $('pick').setAttribute('aria-hidden', 'true');
 }
 $('pick').addEventListener('pointerdown', () => { if (performance.now() - pickedAt > 400) hidePick(); });
 canvas.addEventListener('pointerdown', (ev) => {
-  if (!$('pick').hidden || egg.active() || !$('adminModal').hidden || !$('pinModal').hidden) return;
+  if (pickOpen || egg.active() || !$('adminModal').hidden || !$('pinModal').hidden) return;
   const c = carAt(ev);
   if (c) showPick(c);
 });
@@ -462,7 +495,8 @@ $('adminClear').onclick = async () => {
 async function keepAwake() { try { if (navigator.wakeLock && document.visibilityState === 'visible') await navigator.wakeLock.request('screen'); } catch (e) { /* 무시 */ } }
 keepAwake();
 document.addEventListener('visibilitychange', keepAwake);
-canvas.addEventListener('click', () => { if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); });
+// 차를 누른 것이면 전체 화면으로 바꾸지 않음 (카드가 뜨는 순간 화면 크기까지 바뀌면 크게 멈춤)
+canvas.addEventListener('click', () => { if (!pickOpen && !document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); });
 
 // 날씨·장식 (관리자에서 켜고 끔): 눈·비·크리스마스. 루돌프는 차 고리에 끼어 함께 걷는다
 function addWalker(obj, { initial }) {
@@ -492,7 +526,7 @@ decor.onChange(renderDecor);
 renderDecor();
 
 // 숨은 기능: 오른쪽 아파트 3번 터치 → 직원이 나와 손 흔들고 크레딧
-const egg = makeEgg({ scene, camera, canvas, shadowLevel: backdrop.shadowLevel, viewHalf: () => viewHalf, busy: () => !!arriveNow || !$('pick').hidden || arriving || !$('adminModal').hidden || !$('pinModal').hidden });
+const egg = makeEgg({ scene, camera, canvas, shadowLevel: backdrop.shadowLevel, viewHalf: () => viewHalf, busy: () => !!arriveNow || pickOpen || arriving || !$('adminModal').hidden || !$('pinModal').hidden });
 window.addEventListener('resize', resize);
 resize();
 let last = performance.now(), lastSky = -1e9, skyNow = {}, lastEgg = performance.now(), last0 = performance.now();
@@ -521,6 +555,7 @@ const FPS = +(params.get('fps') || 30), FRAME_MS = 1000 / FPS;
 let lastDraw = -1e9, countText = '';
 renderer.setAnimationLoop(() => {
   const now = performance.now();
+  if (now < holdUntil) return;
   if (now - lastDraw < FRAME_MS - 4) return; // 화면 주기(16.7ms) 흔들림 여유 4ms
   lastDraw = now;
   const dt = Math.min(0.1, (now - last) / 1000) * SPEED;
