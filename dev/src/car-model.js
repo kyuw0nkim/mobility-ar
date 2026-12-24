@@ -32,6 +32,16 @@ export function canvasTexture(cv) {
   return tex;
 }
 
+// 차 종류·크기가 같으면 모양도 같음 → 한 번만 계산해 두고 베껴 씀 (베낀 것은 차마다 따로 지워도 됨)
+const shapeCache = new Map();
+function sameShape(key, make) {
+  if (!shapeCache.has(key)) {
+    if (shapeCache.size > 30) shapeCache.clear(); // 태블릿에서 차 크기를 계속 바꿔도 쌓이지 않게
+    shapeCache.set(key, make());
+  }
+  return shapeCache.get(key);
+}
+
 // 도안 종이 ↔ 차 좌표 변환 (차 길이 length)
 export function carFrame(vehicle, length) {
   const t = CAR_TEMPLATES[vehicle];
@@ -206,12 +216,23 @@ function backXAt(fr, z) {
 
 // 바퀴 4개. 타이어는 단면(둥근 모서리 사각형)을 차축(y) 둘레로 돌려 만든 모양이라 옆에서 봐도 각지지 않음
 // 바깥쪽이 +y인 바퀴를 만들어 오른쪽(−y) 바퀴는 z축으로 반 바퀴 돌려 씀 (앞뒤 대칭이라 그대로 맞음)
-function wheels(fr, Mat, lite, envMap) {
-  const { W } = fr, tw = 0.2 * W, h = tw / 2;
-  const seg = lite ? 20 : 32;
+function wheels(fr, Mat, lite, envMap, key) {
   const tireMat = new Mat({ color: 0x24262a, ...(lite ? {} : { roughness: 0.85, metalness: 0 }) });
   const rimMat = new Mat({ color: 0xd3d8de, ...(lite ? {} : { roughness: 0.35, metalness: 0.6, envMap, envMapIntensity: envMap ? 0.8 : 0 }) });
   const boltMat = new Mat({ color: 0x7d848c, ...(lite ? {} : { roughness: 0.4, metalness: 0.5 }) });
+  const geos = sameShape(`wheels ${key} ${lite}`, () => wheelGeometries(fr, lite));
+  const out = [];
+  for (const [k, mat] of [['tire', tireMat], ['rim', rimMat], ['bolt', boltMat]]) {
+    if (!geos[k]) continue;
+    const m = new THREE.Mesh(geos[k].clone(), mat);
+    m.name = 'wheel';
+    out.push(m);
+  }
+  return out;
+}
+function wheelGeometries(fr, lite) {
+  const { W } = fr, tw = 0.2 * W, h = tw / 2;
+  const seg = lite ? 20 : 32;
   // 바퀴 4개의 조각(타이어·휠·캡·볼트)을 재질별로 한 덩어리씩 합침: 차 한 대에 그리기 3번 (따로면 바퀴마다 8번)
   const parts = { tire: [], rim: [], bolt: [] };
   const cache = new Map(); // 앞뒤 바퀴 크기가 같으면 모양을 같이 씀
@@ -249,26 +270,33 @@ function wheels(fr, Mat, lite, envMap) {
     }
   }
   for (const v of cache.values()) for (const k of Object.keys(parts)) for (const pg of v[k]) pg.dispose();
-  const out = [];
-  for (const [k, mat] of [['tire', tireMat], ['rim', rimMat], ['bolt', boltMat]]) {
+  const out = {};
+  for (const k of Object.keys(parts)) {
     if (!parts[k].length) continue;
-    const merged = mergeGeometries(parts[k]);
+    out[k] = mergeGeometries(parts[k]);
     for (const pg of parts[k]) pg.dispose();
-    const m = new THREE.Mesh(merged, mat);
-    m.name = 'wheel';
-    out.push(m);
   }
   return out;
 }
 
 // 차 밑 부드러운 그림자: 차 바닥 모양(둥근 사각형)에서 멀어질수록 옅어지고, 바퀴가 닿는 자리는 조금 더 진함
-function groundShadowMesh(fr) {
+function groundShadowMesh(fr, key) {
   const { L, W } = fr, pad = 0.2 * L;
-  const sx = L + 2 * pad, sy = W + 2 * pad;
+  const sx = L + 2 * pad, sy = W + 2 * pad, xc = (fr.xmin + fr.xmax) / 2;
+  const tex = new THREE.CanvasTexture(sameShape(`shadow ${key}`, () => shadowCanvas(fr, sx, sy, xc)));
+  const mat = new THREE.MeshBasicMaterial({ map: tex, color: 0x0b1220, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(sx, sy), mat);
+  m.position.set(xc, 0, 0.002 * L);
+  m.renderOrder = -1;
+  m.name = 'groundShadow';
+  return m;
+}
+function shadowCanvas(fr, sx, sy, xc) {
+  const { L, W } = fr;
   const cw = 128, ch = Math.max(16, Math.round((cw * sy) / sx));
   const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
   const ctx = cv.getContext('2d'), img = ctx.createImageData(cw, ch);
-  const hx = 0.5 * (fr.xmax - fr.xmin) * 1.02, hy = 0.5 * W * 1.1, rc = 0.3 * W, xc = (fr.xmin + fr.xmax) / 2;
+  const hx = 0.5 * (fr.xmax - fr.xmin) * 1.02, hy = 0.5 * W * 1.1, rc = 0.3 * W;
   const soft = 0.12 * L;
   const tires = fr.R.tires.map((t) => fr.toCar(t.cx, t.cy)[0]);
   const tw = 0.2 * W, wy = W / 2 - tw * 0.3;
@@ -286,13 +314,7 @@ function groundShadowMesh(fr) {
     img.data[(j * cw + i) * 4 + 3] = Math.round(255 * Math.min(0.78, a));
   }
   ctx.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(cv);
-  const mat = new THREE.MeshBasicMaterial({ map: tex, color: 0x0b1220, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(sx, sy), mat);
-  m.position.set(xc, 0, 0.002 * L);
-  m.renderOrder = -1;
-  m.name = 'groundShadow';
-  return m;
+  return cv;
 }
 
 // painted: car-paint.js paintCar() 결과 {vehicle, ext, int, extMat, intMat}
@@ -315,7 +337,7 @@ export function makeDrawnCar(dims, painted, { lite = false, envMap = null, groun
   const lowerPlane = new THREE.Plane(), upperPlane = new THREE.Plane();
   const updatePlanes = (m) => { lowerPlane.copy(lowerLocal).applyMatrix4(m); upperPlane.copy(upperLocal).applyMatrix4(m); };
 
-  const geo = bodyGeometry(fr);
+  const geo = sameShape(`body ${painted.vehicle} ${dims.length}`, () => bodyGeometry(fr)).clone();
   const lowerMats = [new Mat({ map: texExt, clippingPlanes: [lowerPlane], ...bodyOpts(mapExt) }), new Mat({ map: texInt, clippingPlanes: [lowerPlane], ...bodyOpts(mapInt) })];
   const innerMat = new Mat({ color: 0xc9d0d8, side: THREE.BackSide, clippingPlanes: [lowerPlane], ...extra });
   const lidMats = [new Mat({ map: texExt, clippingPlanes: [upperPlane], transparent: false, ...bodyOpts(mapExt) }), new Mat({ map: texInt, clippingPlanes: [upperPlane], transparent: false, ...bodyOpts(mapInt) })];
@@ -339,9 +361,9 @@ export function makeDrawnCar(dims, painted, { lite = false, envMap = null, groun
   g.add(floor);
 
   // 바퀴 (오른쪽 그림의 바퀴 자리): 옆이 둥근 타이어 + 안쪽으로 들어간 휠(림·볼트·가운데 덮개)
-  g.add(...wheels(fr, Mat, lite, envMap));
+  g.add(...wheels(fr, Mat, lite, envMap, `${painted.vehicle} ${dims.length}`));
   // 차 밑 그림자 (바닥에 붙어 보이게). 퍼레이드처럼 진짜 그림자를 그리는 곳은 groundShadow: false
-  if (groundShadow) g.add(groundShadowMesh(fr));
+  if (groundShadow) g.add(groundShadowMesh(fr, `${painted.vehicle} ${dims.length}`));
   // 택시(승용형) 지붕 센서 (뚜껑과 같이 사라짐)
   const sensorMat = new Mat({ color: 0x2a3444, transparent: false, ...extra });
   if (fr.R.sensor) {

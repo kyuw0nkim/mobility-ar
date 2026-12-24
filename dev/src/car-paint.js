@@ -34,19 +34,39 @@ function matCanvas() {
 }
 const K = SCALE;
 
+// 퍼레이드는 칠하기를 작업자(paint-worker.js)에서 함. 작업자에는 document·Image가 없어 그림판과 그림 받기만 다른 것을 씀
+const IN_PAGE = typeof document !== 'undefined';
+let assetBase = ''; // 작업자는 페이지 주소를 모름 → 받아서 씀
+export function setAssetBase(url) { assetBase = url; }
+export function makeCanvas(w, h) {
+  if (!IN_PAGE) { const cv = new OffscreenCanvas(w, h); cv.getContext('2d', { willReadFrequently: true }); return cv; }
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  return cv;
+}
+// → 그림 (width·height = 원본 크기)
+export async function loadPicture(url) {
+  if (!IN_PAGE) {
+    const r = await fetch(new URL(url, assetBase).href);
+    if (!r.ok) throw new Error(`사진을 못 불러옴 (${r.status})`);
+    return createImageBitmap(await r.blob());
+  }
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  return img;
+}
+
 export function blankUrl(vehicle, page) { return `assets/car-${vehicle}-${page}.png`; }
 // 빈 도안 그림 (스캔하지 않은 쪽)
 export async function loadBlank(vehicle, page) {
-  const img = new Image();
-  img.src = blankUrl(vehicle, page);
-  await img.decode();
+  const img = await loadPicture(blankUrl(vehicle, page));
   const cv = newCanvas();
   cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
   return cv;
 }
 export function newCanvas() {
-  const cv = document.createElement('canvas');
-  cv.width = Math.round(PAPER.w * K); cv.height = Math.round(PAPER.h * K);
+  const cv = makeCanvas(Math.round(PAPER.w * K), Math.round(PAPER.h * K));
   cv.getContext('2d', { willReadFrequently: true });
   return cv;
 }
@@ -155,7 +175,7 @@ export function fillGaps(ctx, blank, box, clip, paper = paperColor(ctx)) {
   const im = ctx.getImageData(x0, y0, w, h), S = im.data;
   let inClip = null;
   if (clip) {
-    const cc = document.createElement('canvas'); cc.width = w; cc.height = h;
+    const cc = makeCanvas(w, h);
     const c2 = cc.getContext('2d'); c2.translate(-x0, -y0); c2.fill(clip);
     inClip = c2.getImageData(0, 0, w, h).data;
   }
@@ -325,7 +345,7 @@ export const EDGE_IN = 4, EDGE_OUT = 5; // mm
 export function bleedEdges(ctx, box, sil, paper = paperColor(ctx)) {
   const [x0, y0, x1, y1] = px(box, EDGE_OUT + 1), w = x1 - x0, h = y1 - y0, N = w * h;
   const im = ctx.getImageData(x0, y0, w, h), S = im.data;
-  const cc = document.createElement('canvas'); cc.width = w; cc.height = h;
+  const cc = makeCanvas(w, h);
   const c2 = cc.getContext('2d'); c2.translate(-x0, -y0); c2.fill(sil);
   const A = c2.getImageData(0, 0, w, h).data;
   const inside = new Uint8Array(N);
@@ -405,8 +425,7 @@ export function extractName(src, t, hi = null) {
   const bx0 = first(cols), bx1 = last(cols), by0 = first(rows), by1 = last(rows);
   if (bx0 < 0 || by0 < 0 || bx1 - bx0 < 6 * (s / K) || by1 - by0 < 6 * (s / K)) return null;
   const pad = Math.round(s), cw = bx1 - bx0 + 1 + pad * 2, chh = by1 - by0 + 1 + pad * 2;
-  const cv = document.createElement('canvas');
-  cv.width = cw; cv.height = chh;
+  const cv = makeCanvas(cw, chh);
   const oc = cv.getContext('2d'), oi = oc.createImageData(cw, chh);
   for (let y = 0; y < chh; y++) for (let x = 0; x < cw; x++) {
     const sx = x + bx0 - pad, sy = y + by0 - pad;
@@ -446,12 +465,7 @@ export function oldIntSheet(src, t) {
   return dark > (d.length / 4) * 0.5;
 }
 // 앞모습 그림(원본, 빈 것): 지금 도안에는 앞모습이 없어 3D 앞면은 이 그림 + 내 차 이름
-async function loadFront(vehicle) {
-  const img = new Image();
-  img.src = `assets/car-${vehicle}-front.png`;
-  await img.decode();
-  return img;
-}
+function loadFront(vehicle) { return loadPicture(`assets/car-${vehicle}-front.png`); }
 // ② 쪽 그림을 원본 배치(앞모습·뒷모습 자리 = t.int.views)로: 지금 도안은 뒷모습이 왼쪽으로 옮겨져 있어 제자리로 되돌림
 function toOriginalLayout(ic, t) {
   const { dx, box } = t.int.moveBack;
@@ -462,7 +476,7 @@ function toOriginalLayout(ic, t) {
 // 앞면: 원본 앞모습 그림을 깔고, (셔틀형·화물형) 창문 아래 흰 면을 비움 — 내 차 이름은 3D에서 따로 붙임(car-model.js nameDecal)
 function paintFront(ic, t, art) {
   const v = t.int.views[0], F = v.bbox;
-  ic.drawImage(art, t.int.frontArt[0] * K, t.int.frontArt[1] * K, art.naturalWidth, art.naturalHeight);
+  ic.drawImage(art, t.int.frontArt[0] * K, t.int.frontArt[1] * K, art.width, art.height);
   if (t.ext.sides[0].sensor) return; // 택시: 이름은 보닛에, 앞면 그림은 그대로
   const top = Math.max(F[1], ...v.roof.map((q) => q[3]), ...v.window.map((q) => q[3])) + 1.2;
   const bot = Math.min(F[3], ...v.lower.map((q) => q[1])) - 1.2;

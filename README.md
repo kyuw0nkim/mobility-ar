@@ -588,6 +588,7 @@ node test/perf-ar.mjs          # AR 버전 화면 스레드 막힘·프레임 �
 | `src/xr-align.js` | AR 버전 좌표 계산: ARCore 세계 ↔ 도로, 수평 디오라마 위치 추정·융합(방향은 마커 2개 이상 보인 장면으로), 마커 안 보일 때 찍은 점 바로잡기(DriftCorrector) |
 | `src/show-decor.js` | 퍼레이드 날씨·장식(눈·비·크리스마스) 켜고 끄기: 겹 그림·날리는 눈·빗줄기·전구·루돌프 |
 | `src/show-client.js`, `src/show.js`, `src/car-page.js`, `src/car-snapshot.js`, `src/car-polaroid.js` | 내 차 자랑하기: 서버 주고받기·QR, 모니터 퍼레이드(도시·고리 길·간격 맞추기·도착 안내·관리자), 집에서 보기, 차 한 장 사진, 폴라로이드 저장 |
+| `src/car-load.js`, `src/paint-client.js`, `src/paint-worker.js` | 퍼레이드 차 칠하기: 도안 사진 받기·다듬기를 작업자(다른 스레드)에서 해서 새 차가 와도 화면이 안 멈춤. 작업자를 못 쓰는 브라우저면 화면 쪽에서 |
 | `api/show.cjs` | 내 차 자랑하기 서버 (빌드하면 `../api/show.js`). Upstash Redis REST, 시험용 메모리 저장소 포함 |
 | `src/map-check.js` | AR 지도 점검: 같이 보인 마커끼리의 거리·방향을 지도와 비교해 마커마다 지도 어긋남(cm)과 등급 |
 | `src/xr-anchors.js` | ARCore 앵커: 관측·찍은 점을 가까운 앵커 기준으로 기억해 ARCore가 공간을 고치면 같이 옮김 |

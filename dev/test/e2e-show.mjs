@@ -118,7 +118,7 @@ try {
   ms = await mon.evaluate(() => window.__raimShow.state());
   const mine = ms.cars.find((c) => c.id === id);
   ok(ms.arriving === id && mine && mine.isNew && mine.name && mine.y < 0, '모니터: 새 차 도착 안내 + NEW 차가 앞 차로에');
-  ok(await mon.evaluate(() => document.getElementById('arrive').classList.contains('on') && !!document.querySelector('#arriveQr svg') && !!document.querySelector('#arriveWho canvas')), '도착 안내: 이름 손글씨·QR');
+  ok(await mon.evaluate(() => document.getElementById('arrive').classList.contains('on') && !!document.querySelector('#arriveQr canvas') && !!document.querySelector('#arriveWho canvas')), '도착 안내: 이름 손글씨·QR');
   await wait(2500);
   await mon.screenshot({ path: shot('monitor-arrive') });
   await wait(3000);
