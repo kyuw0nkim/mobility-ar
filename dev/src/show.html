@@ -37,7 +37,7 @@
   .show-note { position: fixed; right: 2vw; top: 2.4vh; z-index: 3; font-size: .95rem; color: #5a4300; background: rgba(255,236,170,.92); padding: 8px 14px; border-radius: 12px; max-width: 34vw; }
 
   /* 새 차 도착 */
-  .arrive { position: fixed; left: 50%; top: 11vh; transform: translateX(-50%) translateY(calc(-100% - 24vh)); z-index: 4; display: flex; align-items: center; gap: 2vw; padding: 1.6vh 2vw; border-radius: 28px; background: rgba(255,255,255,.95); box-shadow: 0 18px 60px rgba(0,40,80,.25); transition: transform .7s cubic-bezier(.2,1.3,.4,1); min-width: 44vw; }
+  .arrive { position: fixed; left: 50%; top: 11vh; transform: translateX(-50%) translateY(calc(-100% - 24vh)); z-index: 4; display: flex; align-items: center; gap: 2vw; padding: 1.6vh 2vw; border-radius: 28px; background: rgba(255,255,255,.95); box-shadow: 0 18px 60px rgba(0,40,80,.25); transition: transform .7s cubic-bezier(.2,1.3,.4,1); min-width: 44vw; will-change: transform; }
   .pick { position: fixed; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; background: rgba(6,18,36,.55); opacity: 0; pointer-events: none; transition: opacity .15s; will-change: opacity; } /* 늘 그려 두고 투명도만 바꿈: 누른 순간 새로 그릴 것이 없게 */
   .pick.on { opacity: 1; pointer-events: auto; }
   .pick .card { display: flex; flex-direction: column; align-items: center; gap: 1.4vh; padding: 3vh 3vw; border-radius: 32px; background: #fff; box-shadow: 0 18px 60px rgba(0,40,80,.35); will-change: transform; }
@@ -59,9 +59,8 @@
   .arrive .who canvas { height: clamp(40px, 5.2vw, 90px); max-width: 22vw; object-fit: contain; }
   .arrive .qrbox { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: clamp(.75rem, .95vw, 1rem); color: var(--fg-2); text-align: center; }
   .arrive .qr { width: 8.5vw; height: 8.5vw; min-width: 96px; min-height: 96px; }
-  .arrive .qr svg { width: 100%; height: 100%; display: block; }
-  .confetti { position: fixed; top: -20px; width: 12px; height: 18px; z-index: 5; border-radius: 3px; animation: fall linear forwards; pointer-events: none; }
-  @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
+  .arrive .qr canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+  #confetti { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; }
 
   /* 숨은 기능: 손 흔드는 캐릭터 말풍선 + 크레딧 */
   /* 말풍선·크레딧 글씨: 온글잎 박다현체 (쓰는 글자만 잘라 넣은 작은 파일: assets-parade/hand-font.woff2.
@@ -120,6 +119,7 @@
   <div class="qr" id="pickQr"></div>
   <p class="how">휴대폰 카메라로 찍으면 <b>내 차를 집에서도</b> 볼 수 있어요</p>
 </div><span class="hint">화면을 누르면 닫혀요</span></div>
+<canvas id="confetti" hidden></canvas>
 <section class="arrive" id="arrive" aria-live="polite">
   <canvas class="shot" id="arriveShot" width="640" height="450"></canvas>
   <div class="txt"><span class="kick">새 차가 도착했어요!</span><div class="who" id="arriveWho"></div></div>

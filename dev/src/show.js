@@ -7,9 +7,9 @@
 // 좌표: z 위, x 화면 오른쪽, y 화면 안쪽 (car-model.js와 같은 차 좌표: x 앞, z 위)
 import * as THREE from 'three';
 import { makeDrawnCar, carEnvironment } from './car-model.js';
-import { paintCar } from './car-paint.js';
+import { paintForParade, paintMode } from './paint-client.js';
 import { disposeObject } from './scene.js';
-import { listCars, paintFromServer, carPageUrl, qrSvg, qrCanvas, adminCall, API } from './show-client.js';
+import { listCars, carPageUrl, qrCanvas, adminCall, API } from './show-client.js';
 import { makeBackdrop, makeClock, CAM, LIT_LAMP_X } from './show-backdrop.js';
 import { makeEgg } from './show-egg.js';
 import { postLog } from './research.js';
@@ -126,37 +126,40 @@ function setTag(c, isNew) {
   c.tag = sp; c.tagNew = isNew;
 }
 // 차에 입히는 도안 그림은 반 크기로 (A4 원본 4px/mm 그대로면 차 한 대에 그림 4장, 그래픽 메모리 약 21MB.
-// 화면 속 차는 가로 200px 남짓이라 반으로 줄여도 티가 안 남). 원본(painted)은 그대로 둠
+// 화면 속 차는 가로 200px 남짓이라 반으로 줄여도 티가 안 남). ?tex=1이면 원본 크기
 const TEX_SCALE = +(params.get('tex') || 0.5);
-const halfCache = new WeakMap();
-function shrink(cv) {
-  if (!cv || TEX_SCALE >= 1) return cv;
-  const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(cv.width * TEX_SCALE)); c.height = Math.max(1, Math.round(cv.height * TEX_SCALE));
-  const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(cv, 0, 0, c.width, c.height);
-  return c;
-}
-function forParade(painted) {
-  if (!halfCache.has(painted)) halfCache.set(painted, { ...painted, ext: shrink(painted.ext), int: shrink(painted.int), extMat: shrink(painted.extMat), intMat: shrink(painted.intMat) });
-  return halfCache.get(painted);
-}
+// 칠하기는 작업자(다른 스레드)에서: 1초 넘게 걸리는 계산이라 여기서 하면 그동안 퍼레이드가 멈춤
+const paint = (meta) => paintForParade(meta, TEX_SCALE);
 function makeCarObj(painted) {
-  const g = makeDrawnCar({ length: CAR_LEN }, forParade(painted), { envMap }); // 그림자는 차 밑 바닥 그림자 (진짜 그림자는 무거워서 안 씀)
-  scene.add(g);
-  return g;
+  return makeDrawnCar({ length: CAR_LEN }, painted, { envMap }); // 그림자는 차 밑 바닥 그림자 (진짜 그림자는 무거워서 안 씀)
 }
-function addCar({ id = null, t = 0, sample = false, painted, s, isNew = false }) {
-  const c = { id, t, sample, painted, obj: makeCarObj(painted), tag: null, ring: null, s, v: V0, leaving: false, newUntil: isNew ? performance.now() + NEW_MS : 0 };
+// 차를 만들기만 함 (아직 길에는 없음) → enterCar로 길에 넣음
+function makeCar({ id = null, t = 0, sample = false, painted, s, isNew = false }) {
+  const c = { id, t, sample, painted, obj: makeCarObj(painted), tag: null, ring: null, s, v: V0, leaving: false, newUntil: 0 };
   setTag(c, isNew);
   if (isNew) {
     const ring = new THREE.Mesh(new THREE.RingGeometry(6.2, 7.4, 48), new THREE.MeshBasicMaterial({ color: 0xff7a93, transparent: true, opacity: 0.7, depthWrite: false }));
     ring.position.z = 0.05; ring.scale.set(1, 0.55, 1);
     c.obj.add(ring); c.ring = ring;
   }
-  place(c);
-  cars.push(c);
-  if (!sample) cardQueue.push(c);
   return c;
+}
+function enterCar(c) {
+  if (c.ring) c.newUntil = performance.now() + NEW_MS;
+  place(c);
+  scene.add(c.obj);
+  cars.push(c);
+  if (!c.sample) cardQueue.push(c);
+  return c;
+}
+const addCar = (o) => enterCar(makeCar(o));
+// 다음 화면이 그려질 때까지 (화면이 꺼져 있어도 멈추지 않게 0.1초 뒤에는 진행)
+const nextFrame = () => new Promise((r) => { const t = setTimeout(r, 100); requestAnimationFrame(() => { clearTimeout(t); setTimeout(r, 0); }); });
+// 차 그림을 그래픽 장치에 한 장면에 한 장씩 올려 둠. 길에 들어온 순간 한꺼번에 올리면 화면이 멈칫함
+async function warmUp(c) {
+  const maps = new Set();
+  c.obj.traverse((o) => { for (const m of [].concat(o.material || [])) for (const t of [m.map, m.roughnessMap]) if (t) maps.add(t); });
+  for (const t of maps) { await nextFrame(); await nextFrame(); renderer.initTexture(t); }
 }
 function removeCar(c) {
   const i = cars.indexOf(c);
@@ -176,7 +179,7 @@ function trim() {
 }
 let samplesPainted = null;
 async function fillSamples() {
-  if (!samplesPainted) samplesPainted = await Promise.all(SAMPLE_VEHICLES.map((v) => paintCar(v).catch(() => null)));
+  if (!samplesPainted) samplesPainted = await Promise.all(SAMPLE_VEHICLES.map((v) => paint({ vehicle: v }).catch(() => null)));
   const need = MIN_FILL - realCars().filter((c) => !c.leaving).length - cars.filter((c) => c.sample && !c.leaving).length;
   for (let i = 0; i < need; i++) {
     const p = samplesPainted[i % samplesPainted.length];
@@ -252,7 +255,7 @@ async function pollOnce() {
     const recent = list.cars.slice(0, MAX_CARS).reverse(); // 오래된 것부터
     for (const m of list.cars) known.add(m.id);
     // 처음 켤 때: 차 사진을 한꺼번에 받고 (하나씩 받으면 차가 많을 때 오래 걸림), 다 받은 순서와 상관없이 오래된 것부터 올림
-    const [painted] = await Promise.all([Promise.all(recent.map((m) => paintFromServer(m).catch(() => null))), tagFont]);
+    const [painted] = await Promise.all([Promise.all(recent.map((m) => paint(m).catch(() => null))), tagFont]);
     recent.forEach((m, i) => { if (painted[i] && ids.has(m.id)) addCar({ id: m.id, t: m.t, painted: painted[i], s: freeSpot() }); });
     trim();
     fillSamples();
@@ -267,20 +270,31 @@ async function nextArrival() {
   if (arriving || !queue.length) return;
   arriving = true;
   const m = queue.shift();
+  let car = null, entered = false;
   try {
-    const [painted] = await Promise.all([paintFromServer(m), tagFont]);
+    // 화면 밖에서 다 만들어 두고(칠하기 → 3D 차 → 그림 올리기 → 사진·카드) 마지막에 길에 넣음. 한 번에 하나씩 해서 달리는 차들이 멈추지 않게
+    const [painted] = await Promise.all([paint(m), tagFont]);
+    await nextFrame();
+    car = makeCar({ id: m.id, t: m.t, painted, s: 0, isNew: true });
+    await warmUp(car);
+    await nextFrame();
+    makeQr(car);
+    await nextFrame();
+    await Promise.race([cardOf(car).ready, new Promise((r) => setTimeout(r, 2000))]);
+    await nextFrame();
+    fillArrival(car);
     // 앞 차로 왼쪽 화면 밖으로 넣음: 들어오는 자리 앞(GAP_MIN)·뒤(4)가 빌 때까지 기다림 (화면 밖)
     for (let t0 = performance.now(); !entranceClear() && performance.now() - t0 < 20000;) await new Promise((r) => setTimeout(r, 100));
     while (egg.active()) await new Promise((r) => setTimeout(r, 300)); // 크레딧 보는 동안은 도착 알림을 미룸
     if (!lastList || !lastList.cars.some((c) => c.id === m.id)) throw new Error('지워짐');
-    const car = addCar({ id: m.id, t: m.t, painted, s: 0, isNew: true });
+    enterCar(car); entered = true;
     trim();
-    await Promise.race([cardOf(car).ready, new Promise((r) => setTimeout(r, 2000))]);
-    showArrival(m, painted, car);
+    await nextFrame();
+    showArrival(car);
     await new Promise((r) => setTimeout(r, ARRIVE_MS));
     hideArrival();
     await new Promise((r) => setTimeout(r, 900 / SPEED));
-  } catch (e) { /* 못 받은 차는 건너뜀 */ }
+  } catch (e) { if (car && !entered) removeCar(car); /* 못 받은 차·그사이 지워진 차는 건너뜀 */ }
   arriving = false;
   nextArrival();
 }
@@ -335,8 +349,9 @@ async function takePhoto(c) {
   return cv;
 }
 // 한 번에 한 대씩, 사이를 두고 만듦 (처음 켤 때 한꺼번에 몰리지 않게). 급하면(도착 안내·누름) 바로
+function makeQr(c) { if (!c.card) c.card = { qr: qrCanvas(carPageUrl(c.id)), shot: null, ready: null }; }
 function cardOf(c) {
-  if (!c.card) c.card = { qr: qrCanvas(carPageUrl(c.id)), shot: null, ready: null };
+  makeQr(c);
   if (!c.card.ready) c.card.ready = takePhoto(c).then((cv) => { c.card.shot = cv; }, () => { /* 사진 없이 QR만 */ });
   return c.card;
 }
@@ -359,15 +374,21 @@ function nameCopy(src) {
   return cv;
 }
 let arriveNow = null;
-function showArrival(m, painted, c) {
+// 도착 카드 내용은 카드가 화면 밖에 있을 때 미리 채워 둠 → showArrival은 내려오게만 함
+function fillArrival(c) {
+  const { painted } = c;
   putShot($('arriveShot'), cardOf(c).shot);
   const who = $('arriveWho');
   who.innerHTML = '';
   if (painted.nameCanvas) who.appendChild(nameCopy(painted.nameCanvas));
   const sp = document.createElement('span'); sp.textContent = painted.nameCanvas ? vehicleName(painted.vehicle) : `멋진 ${vehicleName(painted.vehicle)}`; who.appendChild(sp);
-  $('arriveQr').innerHTML = qrSvg(carPageUrl(m.id));
+  const qr = document.createElement('canvas'); qr.width = cardOf(c).qr.width; qr.height = cardOf(c).qr.height;
+  qr.getContext('2d').drawImage(cardOf(c).qr, 0, 0);
+  $('arriveQr').replaceChildren(qr);
+}
+function showArrival(c) {
   $('arrive').classList.add('on');
-  arriveNow = m.id;
+  arriveNow = c.id;
   confetti();
 }
 // 달리는 차(관람객이 만든 차)를 누르면: 큰 QR로 '내 차 가져가기' (예시 차는 안 열림). 화면을 누르거나 20초 지나면 닫힘
@@ -414,14 +435,27 @@ canvas.addEventListener('pointerdown', (ev) => {
   if (c) showPick(c);
 });
 function hideArrival() { $('arrive').classList.remove('on'); arriveNow = null; }
+// 색종이: 조각마다 HTML 요소로 두면 겹 60장이 초당 60번 따로 움직여 무거움 → 그림판 한 장에 그리기 주기(초당 FPS장)로 그림. 다 떨어지면 숨김
+const CONF_COLS = ['#e0526b', '#f3c623', '#1fbdc6', '#276fb7', '#76c26a', '#f59a3c'];
+let paper = [];
 function confetti() {
-  const cols = ['#e0526b', '#f3c623', '#1fbdc6', '#276fb7', '#76c26a', '#f59a3c'];
-  for (let i = 0; i < 60; i++) {
-    const d = document.createElement('div'); d.className = 'confetti';
-    d.style.left = `${Math.random() * 100}vw`; d.style.background = cols[i % cols.length];
-    d.style.animationDuration = `${2.4 + Math.random() * 2}s`; d.style.animationDelay = `${Math.random() * 0.8}s`;
-    document.body.appendChild(d);
-    setTimeout(() => d.remove(), 5500);
+  const cv = $('confetti'), now = performance.now();
+  cv.width = window.innerWidth; cv.height = window.innerHeight; cv.hidden = false;
+  paper = Array.from({ length: 60 }, (_, i) => ({ x: Math.random(), col: CONF_COLS[i % CONF_COLS.length], t0: now + Math.random() * 800, dur: 2400 + Math.random() * 2000 }));
+}
+function drawConfetti(now) {
+  if (!paper.length) return;
+  const cv = $('confetti'), c = cv.getContext('2d');
+  c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height);
+  paper = paper.filter((p) => now < p.t0 + p.dur);
+  if (!paper.length) { cv.hidden = true; return; }
+  for (const p of paper) {
+    const u = (now - p.t0) / p.dur;
+    if (u < 0) continue;
+    const a = u * Math.PI * 4, cos = Math.cos(a), sin = Math.sin(a); // 떨어지는 동안 두 바퀴
+    c.setTransform(cos, sin, -sin, cos, p.x * cv.width + 6, -11 + u * 1.1 * cv.height);
+    c.fillStyle = p.col;
+    c.beginPath(); c.roundRect(-6, -9, 12, 18, 3); c.fill();
   }
 }
 
@@ -535,7 +569,8 @@ const stats = params.get('stats') ? (() => {
   const el = document.createElement('div');
   el.style.cssText = 'position:fixed;left:8px;top:8px;z-index:20;background:rgba(0,0,0,.65);color:#fff;font:600 14px/1.45 monospace;padding:6px 10px;border-radius:8px;white-space:pre;pointer-events:none';
   document.body.appendChild(el);
-  let n = 0, t0 = performance.now(), worst = 0, prev = 0;
+  let n = 0, t0 = performance.now(), worst = 0, prev = 0, mode = '확인 중';
+  paintMode().then((m) => { mode = m === 'worker' ? '뒤에서 (작업자)' : '화면과 같이 (작업자 못 씀)'; });
   return {
     frame(now) {
       n++; if (prev) worst = Math.max(worst, now - prev); prev = now;
@@ -545,6 +580,7 @@ const stats = params.get('stats') ? (() => {
         `그리기 ${i.render.calls}  삼각형 ${(i.render.triangles / 1000).toFixed(1)}k`,
         `텍스처 ${i.memory.textures}  모양 ${i.memory.geometries}  차 ${cars.length}대`,
         mem ? `JS 메모리 ${(mem.usedJSHeapSize / 1048576).toFixed(0)} / ${(mem.jsHeapSizeLimit / 1048576).toFixed(0)}MB` : 'JS 메모리 (이 브라우저는 안 알려 줌)',
+        `차 칠하기 ${mode}`,
         `화면 ${innerWidth}×${innerHeight} ×${devicePixelRatio}`].join('\n');
       n = 0; t0 = now; worst = 0;
     },
@@ -565,6 +601,7 @@ renderer.setAnimationLoop(() => {
   if (now - lastSky > 200) { lastSky = now; skyNow = skyClock(); backdrop.apply(skyNow, cars); backdrop.sun.intensity *= decor.sunFactor(); }
   decor.update(Math.min(0.1, (now - last0) / 1000), skyNow); last0 = now;
   moveClouds(now);
+  drawConfetti(now);
   if (stats) stats.frame(now);
   const ct = `지금 달리는 차 ${realCars().length}대`;
   if (ct !== countText) { countText = ct; $('count').textContent = ct; }
@@ -580,6 +617,7 @@ window.__raimShow = {
     queue: queue.map((m) => m.id), arriving: arriveNow, busy: arriving, note: $('note').hidden ? '' : $('note').textContent, viewHalf, L, sky: skyNow, egg: egg.state(), decor: decor.state(),
   }),
   poll,
+  paintMode, // 'worker' | 'main' (시험용)
   egg: () => egg.start(),
   decor: (id, v) => decor.set(id, v),
 };

@@ -57,9 +57,11 @@ for (const [entry, page, out, worker] of [['src/app.js', 'src/index.html', 'dist
 
 // 내 차 자랑하기: 모니터 퍼레이드(show.html)·집에서 보기(car.html). 마커 인식이 필요 없어 aruco를 넣지 않음
 // 연구 데이터 받기(research.html): 연구 책임자가 브라우저에서 ZIP으로 받는 화면 (열쇠 RESEARCH_TOKEN)
-for (const [entry, page, out] of [['src/show.js', 'src/show.html', 'dist/show.html'], ['src/car-page.js', 'src/car.html', 'dist/car.html'], ['src/research-page.js', 'src/research.html', 'dist/research.html']]) {
+// 퍼레이드의 차 칠하기 작업자(paint-worker)도 AR의 인식 워커처럼 실행하지 않는 글로 넣음
+const paintJs = `<script type="text/plain" id="paint-worker">\n${await bundle('src/paint-worker.js')}\n</script>\n`;
+for (const [entry, page, out, extra = ''] of [['src/show.js', 'src/show.html', 'dist/show.html', paintJs], ['src/car-page.js', 'src/car.html', 'dist/car.html'], ['src/research-page.js', 'src/research.html', 'dist/research.html']]) {
   const js = await bundle(entry);
-  const html = readFileSync(page, 'utf8').replace('/*THEME*/', () => themeLight).replace('<!--APP-->', () => `<script>\n${js}\n</script>`);
+  const html = readFileSync(page, 'utf8').replace('/*THEME*/', () => themeLight).replace('<!--APP-->', () => `${extra}<script>\n${js}\n</script>`);
   writeFileSync(out, html);
   console.log(out, (html.length / 1024).toFixed(0) + ' KB');
 }

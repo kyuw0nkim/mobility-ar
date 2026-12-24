@@ -3,10 +3,10 @@
 // 받는 쪽이 태블릿과 똑같이 paintCar로 다시 칠한다. 손글씨 이름은 태블릿이 촘촘하게 오린 투명 PNG를 따로 보내 그대로 씀
 // (줄인 JPEG에서 다시 오리면 흐릿하고 가장자리가 지저분해서. 예전에 올린 차는 이름 그림이 없어 사진에서 다시 오려 냄).
 import qrcode from 'qrcode-generator';
-import { paintCar, newCanvas } from './car-paint.js';
+import { API, paintFromServer } from './car-load.js';
 import { setResearch } from './research.js';
 
-export const API = 'api/show';
+export { API, paintFromServer };
 const SEND_SCALE = 0.75; // 도안 사진을 3px/mm로 줄여 보냄 (한 장 약 60~120KB)
 
 async function getJson(url, { timeout = 6000 } = {}) {
@@ -95,26 +95,6 @@ export async function carInfo(id) {
 export async function adminCall(a, body) {
   const r = await fetch(`${API}?a=${a}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   return { ok: r.ok, status: r.status, json: await r.json().catch(() => ({})) };
-}
-
-function loadImage(src) {
-  return new Promise((res, rej) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => res(im); im.onerror = () => rej(new Error('사진을 못 불러옴')); im.src = src; });
-}
-// 받은 차 정보 → paintCar 결과 (태블릿에서 본 것과 같은 그림)
-export async function paintFromServer(meta) {
-  const pages = {};
-  // 겉·속 그림을 한꺼번에 받음 (차례로 받으면 느림)
-  await Promise.all(['ext', 'int', 'name'].filter((k) => meta[k]).map(async (k) => {
-    const im = await loadImage(`${API}?a=img&id=${meta.id}&k=${k}`);
-    if (k === 'name') { // 이름 그림: 받은 크기 그대로
-      const cv = document.createElement('canvas'); cv.width = im.naturalWidth; cv.height = im.naturalHeight;
-      cv.getContext('2d').drawImage(im, 0, 0); pages.name = cv; return;
-    }
-    const cv = newCanvas();
-    cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
-    pages[k] = cv;
-  }));
-  return paintCar(meta.vehicle, pages);
 }
 
 export function carPageUrl(id) { return new URL(`car.html?id=${id}`, location.href).href; }
