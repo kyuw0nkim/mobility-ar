@@ -44,7 +44,7 @@
   .pick.on .card { transform: scale(1); }
   .pick .shot { width: 22vw; height: 15vw; object-fit: contain; }
   .pick .who { display: flex; align-items: center; gap: .8vw; font-size: clamp(1.4rem, 2.4vw, 2.6rem); font-weight: 850; color: #0b3a6e; letter-spacing: -0.03em; }
-  .pick .who img { height: clamp(40px, 5vw, 86px); max-width: 22vw; object-fit: contain; }
+  .pick .who canvas { height: clamp(40px, 5vw, 86px); max-width: 22vw; object-fit: contain; }
   .pick .qr { width: 20vh; height: 20vh; min-width: 140px; min-height: 140px; }
   .pick .qr svg { width: 100%; height: 100%; display: block; }
   .pick .how { font-size: clamp(1rem, 1.5vw, 1.6rem); font-weight: 700; color: var(--fg-2); margin: 0; }
@@ -55,7 +55,7 @@
   .arrive .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .6vh; }
   .arrive .kick { font-size: clamp(1rem, 1.6vw, 1.7rem); font-weight: 800; color: #e0526b; }
   .arrive .who { display: flex; align-items: center; gap: .8vw; white-space: nowrap; font-size: clamp(1.4rem, 2.4vw, 2.6rem); font-weight: 850; color: #0b3a6e; letter-spacing: -0.03em; }
-  .arrive .who img { height: clamp(40px, 5.2vw, 90px); max-width: 22vw; object-fit: contain; }
+  .arrive .who canvas { height: clamp(40px, 5.2vw, 90px); max-width: 22vw; object-fit: contain; }
   .arrive .qrbox { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: clamp(.75rem, .95vw, 1rem); color: var(--fg-2); text-align: center; }
   .arrive .qr { width: 8.5vw; height: 8.5vw; min-width: 96px; min-height: 96px; }
   .arrive .qr svg { width: 100%; height: 100%; display: block; }
@@ -114,13 +114,13 @@
 <header class="show-head" hidden><span class="count" id="count"></span></header>
 <p class="show-note" id="note" hidden></p>
 <div class="pick" id="pick" hidden><div class="card">
-  <img class="shot" id="pickShot" alt="">
+  <canvas class="shot" id="pickShot" width="640" height="450"></canvas>
   <div class="who" id="pickWho"></div>
   <div class="qr" id="pickQr"></div>
   <p class="how">휴대폰 카메라로 찍으면 <b>내 차를 집에서도</b> 볼 수 있어요</p>
 </div><span class="hint">화면을 누르면 닫혀요</span></div>
 <section class="arrive" id="arrive" aria-live="polite">
-  <img class="shot" id="arriveShot" alt="">
+  <canvas class="shot" id="arriveShot" width="640" height="450"></canvas>
   <div class="txt"><span class="kick">새 차가 도착했어요!</span><div class="who" id="arriveWho"></div></div>
   <div class="qrbox"><div class="qr" id="arriveQr"></div><span>집에서 보기<br>(휴대폰 카메라로)</span></div>
 </section>

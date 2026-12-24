@@ -10,8 +10,7 @@ import { makeDrawnCar, carEnvironment } from './car-model.js';
 import { paintCar } from './car-paint.js';
 import { disposeObject } from './scene.js';
 import { listCars, paintFromServer, carPageUrl, qrSvg, adminCall, API } from './show-client.js';
-import { carSnapshot } from './car-snapshot.js';
-import { makeBackdrop, makeClock, CAM } from './show-backdrop.js';
+import { makeBackdrop, makeClock, CAM, LIT_LAMP_X } from './show-backdrop.js';
 import { makeEgg } from './show-egg.js';
 import { postLog } from './research.js';
 import { makeDecor, DECORS } from './show-decor.js';
@@ -127,7 +126,7 @@ function setTag(c, isNew) {
   c.tag = sp; c.tagNew = isNew;
 }
 // 차에 입히는 도안 그림은 반 크기로 (A4 원본 4px/mm 그대로면 차 한 대에 그림 4장, 그래픽 메모리 약 21MB.
-// 화면 속 차는 가로 200px 남짓이라 반으로 줄여도 티가 안 남). 원본(painted)은 차 사진·QR 카드용으로 그대로 둠
+// 화면 속 차는 가로 200px 남짓이라 반으로 줄여도 티가 안 남). 원본(painted)은 그대로 둠
 const TEX_SCALE = +(params.get('tex') || 0.5);
 const halfCache = new WeakMap();
 function shrink(cv) {
@@ -273,9 +272,9 @@ async function nextArrival() {
     for (let t0 = performance.now(); !entranceClear() && performance.now() - t0 < 20000;) await new Promise((r) => setTimeout(r, 100));
     while (egg.active()) await new Promise((r) => setTimeout(r, 300)); // 크레딧 보는 동안은 도착 알림을 미룸
     if (!lastList || !lastList.cars.some((c) => c.id === m.id)) throw new Error('지워짐');
-    addCar({ id: m.id, t: m.t, painted, s: 0, isNew: true });
+    const car = addCar({ id: m.id, t: m.t, painted, s: 0, isNew: true });
     trim();
-    showArrival(m, painted);
+    showArrival(m, painted, car);
     await new Promise((r) => setTimeout(r, ARRIVE_MS));
     hideArrival();
     await new Promise((r) => setTimeout(r, 900 / SPEED));
@@ -286,12 +285,60 @@ async function nextArrival() {
 function entranceClear() {
   return !cars.some((c) => { const s = ((c.s % R) + R) % R; return s < GAP_MIN || s > R - 4; });
 }
+// 차 사진 (도착 안내·QR 카드): 이미 화면에 떠 있는 차를 같은 렌더러로 한 번 더 그려 옮겨 담음.
+// 사진용 GPU 연결을 새로 만들면(car-snapshot.js) 셰이더와 그림을 처음부터 다시 준비하느라 누른 순간 화면이 멈춤
+const photoScene = new THREE.Scene(), photoCam = new THREE.PerspectiveCamera(28, 640 / 450, 0.1, 100);
+{
+  const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-2, -3, 6);
+  photoScene.add(new THREE.HemisphereLight(0xffffff, 0x667788, 1.8), sun);
+  // 꺼진 가로등: 퍼레이드 장면과 불빛 수가 같아야 셰이더를 새로 만들지 않음
+  for (let i = 0; i < LIT_LAMP_X.length; i++) photoScene.add(new THREE.PointLight(0xffffff, 0, 42, 2));
+  photoCam.up.set(0, 0, 1);
+}
+function drawPhoto(c, out) {
+  const g = c.obj, home = g.parent, H = g.userData.shape.H;
+  const pr = renderer.getPixelRatio(), k = Math.min(1, canvas.width / out.width, canvas.height / out.height);
+  const w = Math.floor(out.width * k), h = Math.floor(out.height * k);
+  const hidden = [], envs = [], shadows = [];
+  g.traverse((o) => {
+    if ((o === c.tag || o === c.ring) && o.visible) { o.visible = false; hidden.push(o); }
+    if (o.name === 'groundShadow') { shadows.push([o.material, o.material.opacity]); o.material.opacity = 1; }
+    if (o.material) for (const m of [].concat(o.material)) if (m.envMap) { envs.push([m, m.envMapIntensity]); m.envMapIntensity = 0.4; } // 밤에도 사진은 밝게
+  });
+  try {
+    photoScene.add(g); g.position.set(0, 0, 0); g.rotation.z = 0;
+    photoCam.position.set(Math.cos(-2.2) * 25, Math.sin(-2.2) * 25, 8); photoCam.lookAt(0, 0, H * 0.42);
+    renderer.setViewport(0, 0, w / pr, h / pr);
+    renderer.render(photoScene, photoCam);
+    const x = out.getContext('2d');
+    x.clearRect(0, 0, out.width, out.height);
+    x.drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, out.width, out.height); // WebGL은 왼쪽 아래가 원점
+  } finally {
+    for (const o of hidden) o.visible = true;
+    for (const [m, v] of envs) m.envMapIntensity = v;
+    for (const [m, v] of shadows) m.opacity = v;
+    if (home) home.add(g); else photoScene.remove(g);
+    place(c);
+    renderer.setViewport(0, 0, canvas.width / pr, canvas.height / pr);
+    renderer.render(scene, camera); // 같은 순간에 원래 장면으로 되돌려 그려서 깜박이지 않음
+  }
+}
+function showPhoto(c, out) {
+  try { drawPhoto(c, out); out.hidden = false; } catch (e) { out.hidden = true; }
+}
+// 손글씨 차 이름 (PNG로 바꾸지 않고 그대로 옮겨 그림)
+function nameCopy(src) {
+  const cv = document.createElement('canvas'); cv.width = src.width; cv.height = src.height;
+  cv.getContext('2d').drawImage(src, 0, 0);
+  cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', '차 이름');
+  return cv;
+}
 let arriveNow = null;
-function showArrival(m, painted) {
-  try { $('arriveShot').src = carSnapshot(painted, { w: 640, h: 450 }); } catch (e) { $('arriveShot').removeAttribute('src'); }
+function showArrival(m, painted, c) {
+  showPhoto(c, $('arriveShot'));
   const who = $('arriveWho');
   who.innerHTML = '';
-  if (painted.nameCanvas) { const im = document.createElement('img'); im.src = painted.nameCanvas.toDataURL('image/png'); im.alt = '차 이름'; who.appendChild(im); }
+  if (painted.nameCanvas) who.appendChild(nameCopy(painted.nameCanvas));
   const sp = document.createElement('span'); sp.textContent = painted.nameCanvas ? vehicleName(painted.vehicle) : `멋진 ${vehicleName(painted.vehicle)}`; who.appendChild(sp);
   $('arriveQr').innerHTML = qrSvg(carPageUrl(m.id));
   $('arrive').classList.add('on');
@@ -312,9 +359,9 @@ function carAt(ev) {
   return real.find((c) => { let o = hit.object; while (o) { if (o === c.obj) return true; o = o.parent; } return false; }) || null;
 }
 function showPick(c) {
-  try { $('pickShot').src = carSnapshot(c.painted, { w: 640, h: 450 }); } catch (e) { $('pickShot').removeAttribute('src'); }
+  showPhoto(c, $('pickShot'));
   const who = $('pickWho'); who.innerHTML = '';
-  if (c.painted.nameCanvas) { const im = document.createElement('img'); im.src = c.painted.nameCanvas.toDataURL('image/png'); im.alt = '차 이름'; who.appendChild(im); }
+  if (c.painted.nameCanvas) who.appendChild(nameCopy(c.painted.nameCanvas));
   const sp = document.createElement('span'); sp.textContent = c.painted.nameCanvas ? vehicleName(c.painted.vehicle) : `멋진 ${vehicleName(c.painted.vehicle)}`; who.appendChild(sp);
   $('pickQr').innerHTML = qrSvg(carPageUrl(c.id));
   postLog({ k: 'show', ev: 'pick', car: c.id }); // 연구용 기록 (켰을 때만): 퍼레이드에서 이 차를 눌렀음
