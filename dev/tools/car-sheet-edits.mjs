@@ -37,7 +37,7 @@ export const ROOF_PICK = ROOF_COLORS.map((color, i) => {
 export const VEHICLE_NAMES = { pbv: 'PBV (셔틀형)', taxi: '택시 (승용형)', truck: '트럭 (화물형)' };
 // 원본 글씨 바꾸기 (2026-12-17): 원본에서 그 줄을 찾아(정규식) 흰색으로 덮고 새 글을 같은 자리·크기로. text가 ''이면 지우기만.
 // page: 'ext' | 'int', vehicle: 없으면 모든 차. center: 원래 줄 가운데에 맞춰 씀 (없으면 왼쪽 맞춤)
-export const INT_DESC = {
+const INT_DESC = {
   pbv: '앞뒤 구분 없이 양쪽으로 달리는 차예요. 운전석이 없는 차에 좌석, 휠체어 자리, 책장, 테이블, 침대... 무엇이든 그려요!',
   taxi: '운전대가 없는 승용차예요. 좌석을 마주보게 놓을까요? 원하는 것을 무엇이든 그려요!',
   truck: '우리 PBV는 무엇을 싣고 달릴까요? 원하는 것을 무엇이든 그려요!',

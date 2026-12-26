@@ -1,7 +1,7 @@
 // 유아용 한 장 도안: 차마다 A4 한 장(PBV·택시·트럭 = 3쪽) → ../RAIM-AR-차도안-유아용.pdf
 //  - 인쇄용 두 장 도안(../RAIM-AR-차도안.pdf, edit-car-sheet.mjs가 만듦)에서 조각을 그대로(벡터) 옮겨 붙임:
 //    ① 쪽의 이름 칸·오른쪽 옆면(같은 크기), ② 쪽의 실내 칸(제목·설명 포함, KIDS_INT_SCALE배)
-//  - 빼는 것: 왼쪽 옆면, 뒷모습, 지붕 색 고르기, 실내 칸의 파란 문 점선. '누구를 위한 차인가요?'는 맨 아래 한 줄로 작게
+//  - 빼는 것: 왼쪽 옆면, 뒷모습, 지붕 색 고르기, 실내 칸의 파란 문 점선. '누구를 위한 차인가요?'는 실내 칸 아래 한 줄
 //  - 실내 칸은 세 도안 모두 같은 높이(가장 큰 트럭 옆면에 맞춤), 남는 높이는 이름–옆모습–실내 사이 여백으로
 //  - 네 귀퉁이 표식은 새 번호(PBV 232~235, 택시 236~239, 트럭 240~243, 자리는 두 장 도안과 같음)라 앱이 한 장 도안인 걸 알아봄
 //  - 앱이 찍은 한 장을 두 장 도안 배치로 되돌릴 때 쓰는 조각 자리 → ../src/car-kids-layout.js
@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { PDFDocument, pushGraphicsState, popGraphicsState, rectangle, clip, endPath } from 'pdf-lib';
 import { CAR_TEMPLATES } from '../src/car-templates.js';
-import { TITLE, INT_DESC } from './car-sheet-edits.mjs';
+import { TITLE } from './car-sheet-edits.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -26,8 +26,8 @@ const SRC_PAGE = { pbv: { ext: 0, int: 1 }, taxi: { ext: 2, int: 3 }, truck: { e
 export const KIDS_BASE = { pbv: 232, taxi: 236, truck: 240 };
 const KIDS_INT_SCALE = 0.85;
 // 글씨 크기(mm): 아이들이 읽기 쉽게 두 장 도안보다 크게. 실내 제목·설명은 조각에서 빼고 새로 씀
-const HEAD = 5.6, DESC = 3.9, DESC_LH = 5.3;
-const INT_HEAD_H = 18; // 실내 칸 조각 위에 제목 + 설명 두 줄이 들어가는 높이
+const HEAD = 5.6, QUESTION = 5;
+const INT_HEAD_H = 8; // 실내 칸 조각 위에 제목이 들어가는 높이 (설명은 뺌)
 const FONT = '"Noto Sans CJK KR", "Noto Sans KR", sans-serif';
 const PT = 72 / 25.4, PH = 297;
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -121,15 +121,13 @@ function overlay(vehicle, L, markers) {
   const sy = L.side.box[1] + L.side.dy - 1.5; // 옆면 조각 바로 위
   s += text(30, sy, '옆모습', HEAD, 'font-weight="700" fill="#000"');
   s += text(180, sy, t.both ? '⇄ 앞뒤 구분 없음' : '앞 →', 4.4, 'text-anchor="end" fill="#333"');
-  // 실내 제목 + 설명(첫 문장 / 나머지 두 줄)
-  const iy = L.int.box[1] * L.int.s + L.int.dy - INT_HEAD_H, ix = 30;
-  s += text(ix, iy + 6, '실내 (위에서 내려다본 모습)', HEAD, 'font-weight="700" fill="#333"');
-  const d = INT_DESC[vehicle], cut = d.search(/[.?!] /) + 1;
-  [d.slice(0, cut), d.slice(cut + 1)].forEach((line, k) => { s += text(ix, iy + 11.6 + k * DESC_LH, esc(line), DESC, 'fill="#555"'); });
-  // 맨 아래(아래 두 표식 사이) 한 줄: 누구를 위한 차인가요?
-  const qy = 284.3;
-  s += text(24, qy, '우리 PBV는 누구를, 무엇을 위한 차인가요?', 3.6, 'font-weight="700" fill="#333"');
-  s += `<path d="M 92 ${qy + 0.6} H 186" stroke="#999" stroke-width="0.35"/>`;
+  // 실내 제목 (설명은 뺌)
+  const iy = L.int.box[1] * L.int.s + L.int.dy - INT_HEAD_H;
+  s += text(30, iy + 6, '실내 (위에서 내려다본 모습)', HEAD, 'font-weight="700" fill="#333"');
+  // 실내 칸 아래 한 줄: 누구를 위한 차인가요? + 쓰는 줄
+  const qy = L.intBottom + 8.5;
+  s += text(30, qy, '우리 PBV는 누구를, 무엇을 위한 차인가요?', QUESTION, 'font-weight="700" fill="#333"');
+  s += `<path d="M 131 ${qy + 0.8} H 186" stroke="#999" stroke-width="0.4"/>`;
   return s + '</svg>';
 }
 
