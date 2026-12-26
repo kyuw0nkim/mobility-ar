@@ -107,8 +107,34 @@ function eraseHint(ctx, box) {
 //  - 그중 종이색으로 남은 곳에서 폭이 GAP_W보다 좁은 곳만 메움 (지름 GAP_W 원이 들어가는 넓은 흰 곳은
 //    일부러 남긴 흰 바탕·눈 흰자위·글자 속일 수 있어 그대로)
 //  - 칸을 거의 안 칠했으면(흰 차에 작은 그림) 건드리지 않음
+//  - 칠한 정도·좁은 틈은 '빽빽이 칠한 곳'(denseMask)만 셈: 흰 바탕의 가는 선 사이 흰 곳은 틈이 아니라 바탕
 export const GAP_W = 7; // mm
-const GAP_MIN_COVER = 0.15, FULL_COVER = 0.35;
+const GAP_MIN_COVER = 0.15, FULL_COVER = 0.6;
+const DENSE_R = 3.5, DENSE = 0.5; // mm, 칠한 몫
+// region 안에서 둘레 r px 네모 안 칠한 점(region이면서 종이가 아닌 점)이 DENSE 넘는 곳
+function denseMask(region, paperM, w, h, r) {
+  const W = w + 1, A = new Int32Array(W * (h + 1)), P = new Int32Array(W * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let a = 0, q = 0;
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (region[i]) { a++; if (!paperM[i]) q++; }
+      A[(y + 1) * W + x + 1] = A[y * W + x + 1] + a; P[(y + 1) * W + x + 1] = P[y * W + x + 1] + q;
+    }
+  }
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const ya = Math.max(0, y - r), yb = Math.min(h, y + r + 1);
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x; if (!region[i]) continue;
+      const xa = Math.max(0, x - r), xb = Math.min(w, x + r + 1);
+      const n = A[yb * W + xb] - A[ya * W + xb] - A[yb * W + xa] + A[ya * W + xa];
+      const m = P[yb * W + xb] - P[ya * W + xb] - P[yb * W + xa] + P[ya * W + xa];
+      out[i] = m > DENSE * n ? 1 : 0;
+    }
+  }
+  return out;
+}
 // 제곱 거리 변환 (Felzenszwalb): feat[i]인 점까지의 거리²
 function edt(feat, w, h) {
   const INF = 1e12, d = new Float64Array(w * h), n = Math.max(w, h);
@@ -213,10 +239,14 @@ export function fillGaps(ctx, blank, box, clip, paper = paperColor(ctx)) {
     return Math.max(Math.abs(r / s - paper[0] / sp), Math.abs(g / s - paper[1] / sp), Math.abs(b / s - paper[2] / sp)) < 0.045;
   };
   const paperM = new Uint8Array(N), use = new Uint8Array(parts.length), cover = new Float32Array(parts.length);
+  for (let p = 0; p < parts.length; p++) for (const i of parts[p]) { const o = i * 4; if (isPaper(S[o], S[o + 1], S[o + 2])) paperM[i] = 1; }
+  // 빽빽이 칠한 곳: 둘레 DENSE_R mm 안 칠할 자리의 DENSE 넘게 칠함. 흰 바탕에 가는 선·작은 그림만 있는 곳은 빽빽하지 않음
+  //  → 칠한 정도(cover)도 빽빽한 곳의 몫으로 셈 (가는 선이 많다고 흰 차를 '다 칠한 차'로 보지 않게)
+  const dense = denseMask(region, paperM, w, h, Math.round(DENSE_R * K));
   for (let p = 0; p < parts.length; p++) {
     const list = parts[p]; let n = 0;
-    for (const i of list) { const o = i * 4; if (isPaper(S[o], S[o + 1], S[o + 2])) { paperM[i] = 1; n++; } }
-    cover[p] = 1 - n / list.length;
+    for (const i of list) if (dense[i]) n++;
+    cover[p] = n / list.length;
     use[p] = list.length > 40 && cover[p] >= GAP_MIN_COVER ? 1 : 0;
   }
   // 좁은 흰 곳 = 종이 − (지름 GAP_W 원으로 연 것)
@@ -257,7 +287,7 @@ export function fillGaps(ctx, blank, box, clip, paper = paperColor(ctx)) {
     const todo = [];
     for (const i of list) {
       const x = i % w - bx0, y = ((i / w) | 0) - by0, j = y * pw + x, o = i * 4;
-      if (paperM[i]) { if (!keep[hole[i]] && (full || d2[i] > r2)) todo.push([i, j]); continue; }
+      if (paperM[i]) { if (!keep[hole[i]] && (full || (d2[i] > r2 && dense[i]))) todo.push([i, j]); continue; }
       if (!src[i]) continue;
       const a = dark(i) ? 0.02 : 1;
       wt[j] = a; col[j * 3] = S[o] * a; col[j * 3 + 1] = S[o + 1] * a; col[j * 3 + 2] = S[o + 2] * a;
