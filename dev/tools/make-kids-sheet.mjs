@@ -124,10 +124,11 @@ function overlay(vehicle, L, markers) {
   // 실내 제목 (설명은 뺌)
   const iy = L.int.box[1] * L.int.s + L.int.dy - INT_HEAD_H;
   s += text(30, iy + 6, '실내 (위에서 내려다본 모습)', HEAD, 'font-weight="700" fill="#333"');
-  // 실내 칸 아래 한 줄: 누구를 위한 차인가요? + 쓰는 줄
-  const qy = L.intBottom + 8.5;
+  // 실내 칸 아래: 누구를 위한 차인가요? + 그 아래 쓰는 줄
+  const qy = L.intBottom + 6.5;
   s += text(30, qy, '우리 PBV는 누구를, 무엇을 위한 차인가요?', QUESTION, 'font-weight="700" fill="#333"');
-  s += `<path d="M 131 ${qy + 0.8} H 186" stroke="#999" stroke-width="0.4"/>`;
+  s += `<path d="M 30 ${qy + 9} H 180" stroke="#999" stroke-width="0.4"/>`;
+  if (qy + 9 > 275) throw new Error(`${vehicle}: 쓰는 줄이 아래 표식에 닿아요`);
   return s + '</svg>';
 }
 
