@@ -3,11 +3,13 @@
 //  - 큰 안내 카드: 제목(무엇을) + 설명(어떻게) + 작은 도안 그림(카메라에서 찾은 모서리 무늬가 초록)
 //  - 표식 번호로 어느 차(PBV(셔틀형)·택시(승용형)·트럭(화물형))의 몇 쪽인지 알아서, 아무 장이나 먼저 비춰도 된다
 //  - 한 장만 찍고 [이 장만으로 만들기]를 누르면 나머지 쪽은 빈 도안 그림으로
+//  - 유아용 한 장 도안(표식 232~243)은 한 장으로 끝: 두 장 도안 그림으로 바꿔(car-kids.js) 바로 미리보기. 진행 단계는 1 유아용 도안 → 2 나만의 차 확인
 // 카메라(getUserMedia)는 미리보기로 넘어갈 때 끈다 (AR이 시작될 때 ARCore가 카메라를 써야 해서).
 import * as THREE from 'three';
 import { sheetMarkers, sheetHomography, rectify, normalizeColors, scanImage, scanNameBox, MARKER_MAP } from './car-scan.js';
 import { CAR_TEMPLATES } from './car-templates.js';
 import { paintCar } from './car-paint.js';
+import { kidsToPages } from './car-kids.js';
 import { makeDrawnCar, carEnvironment } from './car-model.js';
 import { disposeObject } from './scene.js';
 import { visit, researchOn } from './research.js'; // 연구용 관람 기록 (켜졌을 때만)
@@ -17,13 +19,14 @@ import { t, tx, bind, josa, vehicleName } from './i18n.js';
 const $ = (id) => document.getElementById(id);
 const DET_W = 960; // 찾기용 축소 영상 폭
 const AUTO_FRAMES = 4; // 표식이 4개 이만큼 이어서 보이고 흔들림이 작으면 저절로 찍음
-const PAGE_NAME = { ext: '① 겉모습', int: '② 뒷모습과 실내' }; // 한국어 (화면에는 t()로)
+const PAGE_NAME = { ext: '① 겉모습', int: '② 뒷모습과 실내', kid: '유아용 도안' }; // 한국어 (화면에는 t()로)
 export const DEFAULT_VEHICLE = 'taxi';
 const STEPS = ['겉모습', '뒷모습과 실내', '나만의 차 확인'];
+const KID_STEPS = ['유아용 도안', '나만의 차 확인'];
 const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 // 진행 단계 표시. states: 단계마다 'done' | 'current' | 'todo'
-export function stepperHtml(states) {
-  return '<ol class="stepper">' + STEPS.map((label, i) => {
+export function stepperHtml(states, steps = STEPS) {
+  return '<ol class="stepper">' + steps.map((label, i) => {
     const s = states[i];
     return `<li class="st ${s}"${s === 'current' ? ' aria-current="step"' : ''}><span class="st-dot">${s === 'done' ? CHECK : i + 1}</span>` +
       `<span class="st-label"><small>${t('{n}단계', { n: i + 1 })}</small>${t(label)}</span>${s === 'done' ? `<span class="sr-only">${t('(완료)')}</span>` : ''}</li>`;
@@ -39,7 +42,7 @@ function cornerOf(id) {
 export function createCarFlow({ getAR, onRun, onBack }) {
   let stream = null, timer = null, detector = null, busy = false;
   let last = null, steady = 0, prevCenters = null, lastKey = null;
-  let scan = { vehicle: null, ext: null, int: null }; // 찍은 쪽 (펴진 캔버스)
+  let scan = { vehicle: null, ext: null, int: null, kid: null }; // 찍은 쪽 (펴진 캔버스). kid: 유아용 한 장(찍은 그대로)
   let painted = null; // 미리보기·AR에 쓰는 그림 (paintCar 결과)
   const small = document.createElement('canvas');
   const sctx = small.getContext('2d', { willReadFrequently: true });
@@ -89,7 +92,7 @@ export function createCarFlow({ getAR, onRun, onBack }) {
 
   // ── 스캔 화면 ──
   async function open() {
-    scan = { vehicle: null, ext: null, int: null }; painted = null;
+    scan = { vehicle: null, ext: null, int: null, kid: null }; painted = null;
     $('start').hidden = true; $('preview').hidden = true; $('scan').hidden = false;
     $('scanShot').disabled = true;
     last = null; steady = 0; prevCenters = null; busy = false; lastKey = null;
@@ -186,9 +189,20 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     const flat = rectify(img, hm.H, 4);
     const levels = normalizeColors(flat);
     const cv = toCanvas(flat);
-    if (found.page === 'ext') cv.nameHi = nameHiCanvas(scanNameBox(img, hm.H, levels)); // 차 이름은 따로 촘촘하게
-    await addPage(found.vehicle, found.page, cv);
+    if (found.page === 'kid') await addKids(found.vehicle, img, hm.H, levels, cv);
+    else {
+      if (found.page === 'ext') cv.nameHi = nameHiCanvas(scanNameBox(img, hm.H, levels)); // 차 이름은 따로 촘촘하게
+      await addPage(found.vehicle, found.page, cv);
+    }
     busy = false;
+  }
+  // 유아용 한 장: 두 장 도안 그림으로 바꿔 넣고 바로 미리보기 (앞서 찍은 두 장 도안은 버림)
+  async function addKids(vehicle, img, H, levels, sheet) {
+    visit.ev('page', `${vehicle}-kid`);
+    const k = await kidsToPages(img, H, vehicle, levels);
+    k.ext.nameHi = nameHiCanvas(k.nameHi);
+    scan = { vehicle, ext: k.ext, int: k.int, kid: sheet };
+    await finish();
   }
   function nameHiCanvas(n) { return { canvas: toCanvas(n.image), box: n.box, scale: n.scale }; }
   function toCanvas(flat) {
@@ -200,9 +214,9 @@ export function createCarFlow({ getAR, onRun, onBack }) {
   // 한 장을 받음: 다른 차 도안이면 새로 시작. 두 장이 다 모이면 미리보기
   async function addPage(vehicle, page, cv) {
     visit.ev('page', `${vehicle}-${page}`);
-    if (scan.vehicle && scan.vehicle !== vehicle) {
+    if (scan.kid || (scan.vehicle && scan.vehicle !== vehicle)) {
       visit.ev('switch');
-      scan = { vehicle: null, ext: null, int: null };
+      scan = { vehicle: null, ext: null, int: null, kid: null };
       guide('{car} 도안으로 새로 시작해요', '', true, { car: () => vehicleName(vehicle) });
     }
     scan.vehicle = vehicle; scan[page] = cv;
@@ -217,7 +231,7 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     painted = await paintCar(vehicle, { ext: scan.ext, int: scan.int });
     visit.set('vehicle', vehicle);
     visit.set('own', !!(scan.ext || scan.int)); // 내 도안으로 만든 차인가 (아니면 기본 차)
-    visit.set('pages', ['ext', 'int'].filter((p) => scan[p]));
+    visit.set('pages', scan.kid ? ['kid'] : ['ext', 'int'].filter((p) => scan[p]));
     // 연구용: 찍은 차는 [자랑하기]를 안 해도 보관함에 (다시 찍으면 그 차도 따로). 기다리지 않음
     keep = null;
     if (researchOn() && visit.sid && (scan.ext || scan.int)) { // 관리자 시험(관람 기록 없음)은 빼고
@@ -235,12 +249,14 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     visit.ev('preview', scanned ? 1 : 0);
     tx('previewTitle', scanned ? '나만의 {car} 완성!' : '기본 {car}{josa} 달려요', { car: () => vehicleName(vk), josa: () => josa(vehicleName(vk), '으로', '로') });
     tx('goMsg', '');
-    const states = [scan.ext ? 'done' : 'todo', scan.int ? 'done' : 'todo', 'current'];
-    bind('previewSteps', () => stepperHtml(states), true);
+    const kid = scan.kid;
+    const states = kid ? ['done', 'current'] : [scan.ext ? 'done' : 'todo', scan.int ? 'done' : 'todo', 'current'];
+    bind('previewSteps', () => stepperHtml(states, kid ? KID_STEPS : STEPS), true);
     for (const p of ['ext', 'int']) {
       const c = $(p === 'ext' ? 'previewFlat' : 'previewFlat2');
+      c.hidden = !!kid && p === 'int'; // 유아용은 찍은 한 장 그대로
       c.width = 420; c.height = 594;
-      c.getContext('2d').drawImage(p === 'int' ? painted.intSheet : painted[p], 0, 0, c.width, c.height);
+      c.getContext('2d').drawImage(kid ? kid : p === 'int' ? painted.intSheet : painted[p], 0, 0, c.width, c.height);
     }
     $('previewFlatWrap').hidden = !scanned;
     startPreview3D();
@@ -326,14 +342,15 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     releaseGPU() { releasePreview3D(); },
     // AR 시작에 실패해 미리보기에 남았으면 3D를 다시 켬
     resume() { if (!$('preview').hidden && !pv && painted) { $('previewCanvas').parentElement.style.background = ''; startPreview3D(); } },
-    reset() { painted = null; scan = { vehicle: null, ext: null, int: null }; },
+    reset() { painted = null; scan = { vehicle: null, ext: null, int: null, kid: null }; },
     // 내 차 자랑하기용: 스캔한 도안 사진(없으면 null: 기본 차로 달린 것)
     snapshot() { return painted && (scan.ext || scan.int) ? { vehicle: painted.vehicle, ext: scan.ext, int: scan.int, painted, keep } : null; },
     // 시험용: 사진(ImageData) 한 장으로 바로 스캔
     async scanImageData(img) {
       if (!ensureDetector()) return { ok: false };
       const res = scanImage(detector, img, 4);
-      if (res.ok) { const cv = toCanvas(res.image); if (res.nameHi) cv.nameHi = nameHiCanvas(res.nameHi); await addPage(res.vehicle, res.page, cv); }
+      if (res.ok && res.page === 'kid') await addKids(res.vehicle, img, res.H, res.levels, toCanvas(res.image));
+      else if (res.ok) { const cv = toCanvas(res.image); if (res.nameHi) cv.nameHi = nameHiCanvas(res.nameHi); await addPage(res.vehicle, res.page, cv); }
       return { ok: res.ok, found: res.found, err: res.err, vehicle: res.vehicle, page: res.page };
     },
     get previewOpen() { return pv ? pv.open : null; },
@@ -341,6 +358,6 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     async previewBlank(vehicle) { painted = await paintCar(vehicle); close(); openPreview(false); },
     setPreviewAngle(a) { if (pv) pv.fixAng = a; },
     // 시험용: 펴진 도안 캔버스를 스캔한 것처럼 넣고 미리보기로
-    async testPages(vehicle, pages) { scan = { vehicle, ext: pages.ext || null, int: pages.int || null }; await finish(); },
+    async testPages(vehicle, pages) { scan = { vehicle, ext: pages.ext || null, int: pages.int || null, kid: null }; await finish(); },
   };
 }
