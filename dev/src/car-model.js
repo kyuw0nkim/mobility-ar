@@ -5,7 +5,7 @@
 // 좌표: x 앞, y 왼쪽, z 위 (scene.js makeCar와 같음). 바퀴 아래가 z = 0, 차 길이 가운데가 x = 0
 import * as THREE from 'three';
 import { CAR_TEMPLATES, PAPER } from './car-templates.js';
-import { ROOF_PATCH } from './car-paint.js';
+import { ROOF_PATCH, TOP_STRIP, topSplit } from './car-paint.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
@@ -84,6 +84,7 @@ function bodyGeometry(fr) {
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), nn = new THREE.Vector3();
   const inset = 2.6 * s; // 윗면·가장자리는 옆 그림의 테두리 선보다 조금 안쪽 색을 씀
   const cxR = (fr.R.bbox[0] + fr.R.bbox[2]) / 2;
+  const split = topSplit(fr.R);
   const roofUV = uvOf((ROOF_PATCH[0] + ROOF_PATCH[2]) / 2, (ROOF_PATCH[1] + ROOF_PATCH[3]) / 2);
   for (let f = 0; f < n / 3; f++) {
     a.fromArray(pos, f * 9); b.fromArray(pos, f * 9 + 3); c.fromArray(pos, f * 9 + 6);
@@ -109,6 +110,11 @@ function bodyGeometry(fr) {
       else {
         const xi = x - (inset * nn.x) / hl, zi = z - (inset * nn.z) / hl;
         u = cy < 0 ? fr.right(xi, zi) : fr.left(xi, zi);
+        // 차 폭을 가로지르는 윗면: 옆 그림 대신 높이가 같은 고른 색 띠 (늘어난 줄무늬가 안 생기게)
+        if (nn.z > 0.2 && Math.abs(nn.y) < 0.6) {
+          const [sx0, sx1] = cxR + (a.x + b.x + c.x) / 3 / s > split ? TOP_STRIP.front : TOP_STRIP.rear;
+          u = uvOf((sx0 + sx1) / 2, fr.R.ground - zi / s);
+        }
         if (roofTop) u = roofUV; // 평평한 지붕 윗면: 지붕 색 (그 자리 옆 그림이 지붕 띠 안이면)
       }
       uv[i * 2] = u[0]; uv[i * 2 + 1] = u[1];
@@ -212,6 +218,39 @@ function backXAt(fr, z) {
     best = Math.min(best, x0 + ((z - z0) / (z1 - z0)) * (x1 - x0));
   }
   return Number.isFinite(best) ? best : fr.xmin;
+}
+
+// 몸체를 높이 z에서 자른 테두리 (x·y 점, 반시계 방향). 자른 모양이 볼록해서 가운데 둘레 각도로 줄 세움
+function sliceBody(geo, z, L) {
+  const P = geo.attributes.position, pts = new Map();
+  for (let f = 0; f < P.count; f += 3) for (let e = 0; e < 3; e++) {
+    const i = f + e, j = f + ((e + 1) % 3), za = P.getZ(i), zb = P.getZ(j);
+    if ((za - z) * (zb - z) >= 0) continue;
+    const k = (z - za) / (zb - za), x = P.getX(i) + (P.getX(j) - P.getX(i)) * k, y = P.getY(i) + (P.getY(j) - P.getY(i)) * k;
+    pts.set(`${(x / L).toFixed(3)},${(y / L).toFixed(3)}`, [x, y]); // 차 길이에 견줘 같은 점 하나로 (AR은 m, 미리보기는 길이 10)
+  }
+  const list = [...pts.values()], xs = list.map((p) => p[0]), mx = (Math.min(...xs) + Math.max(...xs)) / 2;
+  return list.map(([x, y]) => [x, y, Math.atan2(y, x - mx)]).sort((p, q) => p[2] - q[2]).map(([x, y]) => [x, y]);
+}
+// 실내 마감 (지붕이 열렸을 때만 보임): 그룹 0 = 벽 위 테두리(윗면 + 안쪽 턱), 그룹 1 = 실내 바닥 그림 밑판(바닥과 벽 사이 틈으로 바퀴가 보이지 않게)
+function cabinGeometry(fr, body, zFloor) {
+  const { W, H, L } = fr, z = fr.zBelt - 0.002 * H, t = 0.035 * W, drop = 0.05 * H;
+  const pos = [], tri = (...v) => { for (const p of v) pos.push(...p); };
+  const rim = sliceBody(body, z, L), xs = rim.map((p) => p[0]), x0 = Math.min(...xs), x1 = Math.max(...xs), xm = (x0 + x1) / 2;
+  // 안쪽 테두리: 길이·폭을 같은 두께만큼 줄임
+  const kx = 1 - (2 * t) / (x1 - x0), ky = 1 - (2 * t) / W, inn = rim.map(([x, y]) => [xm + (x - xm) * kx, y * ky]);
+  rim.forEach(([ax, ay], i) => {
+    const j = (i + 1) % rim.length, [bx, by] = rim[j], [cx, cy] = inn[j], [dx, dy] = inn[i];
+    tri([ax, ay, z], [bx, by, z], [cx, cy, z], [ax, ay, z], [cx, cy, z], [dx, dy, z]);
+    tri([dx, dy, z], [cx, cy, z], [cx, cy, z - drop], [dx, dy, z], [cx, cy, z - drop], [dx, dy, z - drop]);
+  });
+  const nRim = pos.length / 3, zb = zFloor - 0.01 * H, base = sliceBody(body, zb, L).map(([x, y]) => [x * 0.985, y * 0.985]); // 바깥 면에 비치지 않게 조금 작게
+  base.forEach(([ax, ay], i) => { const [bx, by] = base[(i + 1) % base.length]; tri([0, 0, zb], [ax, ay, zb], [bx, by, zb]); });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  g.addGroup(0, nRim, 0); g.addGroup(nRim, pos.length / 3 - nRim, 1);
+  return g;
 }
 
 // 바퀴 4개. 타이어는 단면(둥근 모서리 사각형)을 차축(y) 둘레로 돌려 만든 모양이라 옆에서 봐도 각지지 않음
@@ -339,7 +378,10 @@ export function makeDrawnCar(dims, painted, { lite = false, envMap = null, groun
 
   const geo = sameShape(`body ${painted.vehicle} ${dims.length}`, () => bodyGeometry(fr)).clone();
   const lowerMats = [new Mat({ map: texExt, clippingPlanes: [lowerPlane], ...bodyOpts(mapExt) }), new Mat({ map: texInt, clippingPlanes: [lowerPlane], ...bodyOpts(mapInt) })];
-  const innerMat = new Mat({ color: 0xc9d0d8, side: THREE.BackSide, clippingPlanes: [lowerPlane], ...extra });
+  // 실내 벽: 아이가 칠한 차체 색 (흰색과 조금 섞어 연하게). 퍼레이드처럼 지붕을 안 여는 곳은 색을 안 넘기므로 회색
+  const wall = new THREE.Color(0xc9d0d8);
+  if (painted.bodyColor) wall.setRGB(...painted.bodyColor.map((v) => (v * 0.85 + 255 * 0.15) / 255), THREE.SRGBColorSpace);
+  const innerMat = new Mat({ color: wall, side: THREE.BackSide, clippingPlanes: [lowerPlane], ...extra });
   const lidMats = [new Mat({ map: texExt, clippingPlanes: [upperPlane], transparent: false, ...bodyOpts(mapExt) }), new Mat({ map: texInt, clippingPlanes: [upperPlane], transparent: false, ...bodyOpts(mapInt) })];
   const lower = new THREE.Mesh(geo, lowerMats), inner = new THREE.Mesh(geo, innerMat), lid = new THREE.Mesh(geo, lidMats);
   for (const m of [lower, inner, lid]) m.onBeforeRender = () => updatePlanes(g.matrixWorld);
@@ -358,7 +400,10 @@ export function makeDrawnCar(dims, painted, { lite = false, envMap = null, groun
   fg.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
   fg.setIndex([0, 1, 2, 0, 2, 3]);
   const floor = new THREE.Mesh(fg, new Mat({ map: texInt, ...extra }));
-  g.add(floor);
+  const cabinKey = `cabin ${painted.vehicle} ${dims.length}`;
+  const cabin = new THREE.Mesh(sameShape(cabinKey, () => cabinGeometry(fr, geo, zFloor)).clone(), [new Mat({ color: 0x3d4654, ...extra }), new Mat({ color: wall, ...extra })]);
+  cabin.name = 'cabin';
+  g.add(floor, cabin);
 
   // 바퀴 (오른쪽 그림의 바퀴 자리): 옆이 둥근 타이어 + 안쪽으로 들어간 휠(림·볼트·가운데 덮개)
   g.add(...wheels(fr, Mat, lite, envMap, `${painted.vehicle} ${dims.length}`));
@@ -392,7 +437,7 @@ export function makeDrawnCar(dims, painted, { lite = false, envMap = null, groun
       const tr = t > 0.005;
       if (mt.transparent !== tr) { mt.transparent = tr; mt.depthWrite = !tr; mt.needsUpdate = true; }
     }
-    floor.visible = inner.visible = t > 0.005;
+    floor.visible = inner.visible = cabin.visible = t > 0.005;
   }
   setOpen(0);
   g.userData = {
