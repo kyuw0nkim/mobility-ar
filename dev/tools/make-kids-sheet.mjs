@@ -1,7 +1,8 @@
 // 유아용 한 장 도안: 차마다 A4 한 장(PBV·택시·트럭 = 3쪽) → ../RAIM-AR-차도안-유아용.pdf
 //  - 인쇄용 두 장 도안(../RAIM-AR-차도안.pdf, edit-car-sheet.mjs가 만듦)에서 조각을 그대로(벡터) 옮겨 붙임:
 //    ① 쪽의 이름 칸·오른쪽 옆면(같은 크기), ② 쪽의 실내 칸(제목·설명 포함, KIDS_INT_SCALE배)
-//  - 빼는 것: 왼쪽 옆면, 뒷모습, 지붕 색 고르기. '누구를 위한 차인가요?'는 맨 아래 한 줄로 작게
+//  - 빼는 것: 왼쪽 옆면, 뒷모습, 지붕 색 고르기, 실내 칸의 파란 문 점선. '누구를 위한 차인가요?'는 맨 아래 한 줄로 작게
+//  - 실내 칸은 세 도안 모두 같은 높이(가장 큰 트럭 옆면에 맞춤), 남는 높이는 이름–옆모습–실내 사이 여백으로
 //  - 네 귀퉁이 표식은 새 번호(PBV 232~235, 택시 236~239, 트럭 240~243, 자리는 두 장 도안과 같음)라 앱이 한 장 도안인 걸 알아봄
 //  - 앱이 찍은 한 장을 두 장 도안 배치로 되돌릴 때 쓰는 조각 자리 → ../src/car-kids-layout.js
 //    (옆면 하나를 반대쪽에도: PBV는 그대로, 택시·트럭은 좌우를 뒤집어서. car-kids.js 참고)
@@ -35,7 +36,7 @@ const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 function layoutFor(vehicle) {
   const t = CAR_TEMPLATES[vehicle], R = t.ext.sides[0], L = t.ext.sides[1];
   const nb = t.ext.nameBox;
-  const name = { page: 'ext', box: [nb[0] - 1.2, nb[1] - 1.5, nb[2] + 1.2, nb[3] + 1.5], s: 1 };
+  const name = { page: 'ext', box: [nb[0] - 0.9, nb[1] - 1.5, nb[2] + 0.9, nb[3] + 1.5], s: 1 };
   name.dx = 0; name.dy = 36 - name.box[1];
   // 옆면: 실루엣 + 바퀴 아래 땅 + 택시 지붕 센서, 가장자리 여유(앱의 바퀴 맞추기 6mm·가장자리 번지기 5mm보다 넉넉히)
   const top = Math.min(R.bbox[1] - 4, R.sensor ? R.sensor[1] - 1.5 : Infinity);
@@ -51,6 +52,23 @@ function layoutFor(vehicle) {
   const erase = vehicle === 'taxi' ? [[28, top - 0.5, 53, R.bbox[1] - 5], [166, top - 0.5, 182, R.bbox[1] - 5]] : [];
   return { name, side, int, erase, sideBottom, intBottom };
 }
+// 실내 칸을 세 도안 모두 같은 높이에: 가장 아래인 것(트럭)에 맞추고, 남는 높이는 이름–옆모습, 옆모습–실내 사이에 반씩
+function alignInterior(layouts) {
+  const intTop = (L) => L.int.box[1] * L.int.s + L.int.dy;
+  const target = Math.max(...Object.values(layouts).map(intTop));
+  for (const L of Object.values(layouts)) {
+    const extra = target - intTop(L);
+    L.side.dy += extra / 2; L.sideBottom += extra / 2;
+    L.int.dy += extra; L.intBottom += extra;
+    if (L.intBottom > 275) throw new Error(`실내 칸이 아래 표식에 닿아요 (${L.intBottom.toFixed(1)}mm)`);
+  }
+}
+// 실내 칸의 파란 점선과 글씨(택시 '문 (타고 내리는 곳)', 트럭 짐 싣는 문)를 빼고 칸 테두리를 이어 그림. 원래 쪽 mm
+//  테두리: #222, 두께 0.66mm. fix = [흰색으로 덮을 네모들], line = [x0, y0, x1, y1] (이어 그릴 테두리)
+const INT_FIX = {
+  taxi: { white: [[69.6, 207.5, 126.4, 209], [83, 210.8, 113, 216.2]], line: [69, 208.25, 127, 208.25] },
+  truck: { white: [[17.2, 137.6, 18.8, 193.8]], line: [17.98, 137, 17.98, 194.4] },
+};
 
 // 앱이 쓰는 것: 두 장 도안(가상) 자리 → 한 장 도안 자리. kx = ax·x + bx, ky = ay·y + by (mm)
 //  ext: 이름 칸, 오른쪽 옆면, 왼쪽 옆면(= 오른쪽 옆면을 PBV는 그대로·택시/트럭은 좌우 뒤집어 아래로 옮긴 자리)
@@ -84,15 +102,22 @@ function overlay(vehicle, L, markers) {
   const t = CAR_TEMPLATES[vehicle];
   let s = `<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="297mm" viewBox="0 0 210 297">`;
   for (const [x0, y0, x1, y1] of L.erase) s += `<rect x="${x0}" y="${y0 + L.side.dy}" width="${x1 - x0}" height="${y1 - y0}" fill="#fff"/>`;
+  // 이름 칸 조각 양 끝: 원래 쪽의 연노랑 옛 칸이 잘린 가장자리에서 살짝 비침 → 흰색으로
+  { const [x0, y0, x1, y1] = L.name.box, dy = L.name.dy; for (const x of [x0, x1]) s += `<rect x="${x - 0.4}" y="${y0 + dy}" width="0.8" height="${y1 - y0}" fill="#fff"/>`; }
+  const fx = INT_FIX[vehicle], g = L.int, P = (x, y) => [x * g.s + g.dx, y * g.s + g.dy];
+  if (fx) {
+    for (const [x0, y0, x1, y1] of fx.white) { const [a, b] = P(x0, y0), [c, d] = P(x1, y1); s += `<rect x="${a}" y="${b}" width="${c - a}" height="${d - b}" fill="#fff"/>`; }
+    const [a, b] = P(fx.line[0], fx.line[1]), [c, d] = P(fx.line[2], fx.line[3]);
+    s += `<path d="M ${a} ${b} L ${c} ${d}" stroke="#222" stroke-width="${0.7 * g.s}"/>`;
+  }
   for (const m of markers) s += marker(m.id, m.c);
   s += text(105, 18.14, esc(`[유아용] ${TITLE}`), 7, 'text-anchor="middle" font-weight="700" fill="#333"');
   s += text(105, 26, '차를 색칠하고 꾸며요. 네 귀퉁이의 검은 무늬는 가리면 안돼요!', 3.8, 'text-anchor="middle" fill="#666"');
   const nx = L.name.box[0] + 2.3;
-  s += text(nx, 33.6, '내 PBV 이름 <tspan font-weight="400" font-size="3.4" fill="#666">(써도 되고 안 써도 돼요)</tspan>', 4.2, 'font-weight="700" fill="#000"');
-  const sy = 70;
-  s += text(30, sy, '옆모습 <tspan font-weight="400" font-size="3.4" fill="#666">이 그림이 차 양쪽에 들어가요</tspan>', 4.2, 'font-weight="700" fill="#000"');
+  s += text(nx, 33.6, '내 PBV 이름', 4.2, 'font-weight="700" fill="#000"');
+  const sy = L.side.box[1] + L.side.dy - 2; // 옆면 조각 바로 위
+  s += text(30, sy, '옆모습', 4.2, 'font-weight="700" fill="#000"');
   s += text(180, sy, t.both ? '⇄ 앞뒤 구분 없음' : '앞 →', 3.6, 'text-anchor="end" fill="#333"');
-  if (!t.both) s += text(180, sy + 4.3, '글자는 이름 칸에 써요', 2.9, 'text-anchor="end" fill="#888"');
   // 맨 아래(아래 두 표식 사이) 한 줄: 누구를 위한 차인가요?
   const qy = 284.3;
   s += text(24, qy, '우리 PBV는 누구를, 무엇을 위한 차인가요?', 3.6, 'font-weight="700" fill="#333"');
@@ -106,9 +131,10 @@ const layouts = {}, out = {};
 const b = await chromium.launch();
 const pg = await b.newPage();
 const overlays = [];
+for (const v of VEH) layouts[v] = layoutFor(v);
+alignInterior(layouts);
 for (const v of VEH) {
-  const L = layoutFor(v);
-  layouts[v] = L;
+  const L = layouts[v];
   const base = KIDS_BASE[v];
   const markers = CAR_TEMPLATES[v].ext.markers.map((m, i) => ({ id: base + i, c: m.c }));
   out[v] = { markers, ...appRegions(v, L) };
