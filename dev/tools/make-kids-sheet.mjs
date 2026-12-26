@@ -125,10 +125,11 @@ function overlay(vehicle, L, markers) {
   const iy = L.int.box[1] * L.int.s + L.int.dy - INT_HEAD_H;
   s += text(30, iy + 6, '실내 (위에서 내려다본 모습)', HEAD, 'font-weight="700" fill="#333"');
   // 실내 칸 아래: 누구를 위한 차인가요? + 그 아래 쓰는 줄
-  const qy = L.intBottom + 6.5;
+  //  질문은 세 도안 같은 높이(실내 칸이 가장 긴 PBV 칸 아래 10mm), 쓰는 줄은 아래 두 표식 사이(답 쓸 자리 약 18mm)
+  const boxBottom = Math.max(...VEH.map((v) => CAR_TEMPLATES[v].int.interior[3])) * L.int.s + L.int.dy;
+  const qy = boxBottom + 10;
   s += text(30, qy, '우리 PBV는 누구를, 무엇을 위한 차인가요?', QUESTION, 'font-weight="700" fill="#333"');
-  s += `<path d="M 30 ${qy + 9} H 180" stroke="#999" stroke-width="0.4"/>`;
-  if (qy + 9 > 275) throw new Error(`${vehicle}: 쓰는 줄이 아래 표식에 닿아요`);
+  s += `<path d="M 26 284.5 H 184" stroke="#999" stroke-width="0.4"/>`;
   return s + '</svg>';
 }
 
