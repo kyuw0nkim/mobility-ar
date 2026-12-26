@@ -100,6 +100,7 @@ const EN = {
   '겉모습': 'Outside',
   '뒷모습과 실내': 'Back & Inside',
   '나만의 차 확인': 'Check my car',
+  '유아용 도안': 'Kids sheet',
   '{n}단계': 'Step {n}',
   '(완료)': '(done)',
   '{car} 도안': '{car} sheet',
