@@ -66,7 +66,7 @@ async function main() {
   if (painted.nameCanvas) { const im = document.createElement('img'); im.src = painted.nameCanvas.toDataURL('image/png'); im.alt = t('차 이름'); title.appendChild(im); }
   const sp = document.createElement('span'); sp.textContent = painted.nameCanvas ? vn : t('나만의 {car}', { car: vn }); title.appendChild(sp);
   document.title = t('나만의 {car}', { car: vn });
-  for (const k of ['ext', 'int']) { const im = document.createElement('img'); im.src = (k === 'int' ? painted.intSheet : painted[k]).toDataURL('image/jpeg', 0.85); im.alt = t(k === 'ext' ? '겉모습 도안' : '뒷모습과 실내 도안'); $('flats').appendChild(im); }
+  for (const k of ['ext', 'int']) { const im = document.createElement('img'); im.src = (k === 'int' ? painted.intSheet : painted.extSheet).toDataURL('image/jpeg', 0.85); im.alt = t(k === 'ext' ? '겉모습 도안' : '뒷모습과 실내 도안'); $('flats').appendChild(im); }
 
   // 3D: 천천히 돌고, 끌면 돌림
   const canvas = $('c');

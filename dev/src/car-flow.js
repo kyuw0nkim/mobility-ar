@@ -256,7 +256,7 @@ export function createCarFlow({ getAR, onRun, onBack }) {
       const c = $(p === 'ext' ? 'previewFlat' : 'previewFlat2');
       c.hidden = !!kid && p === 'int'; // 유아용은 찍은 한 장 그대로
       c.width = 420; c.height = 594;
-      c.getContext('2d').drawImage(kid ? kid : p === 'int' ? painted.intSheet : painted[p], 0, 0, c.width, c.height);
+      c.getContext('2d').drawImage(kid ? kid : p === 'int' ? painted.intSheet : painted.extSheet, 0, 0, c.width, c.height);
     }
     $('previewFlatWrap').hidden = !scanned;
     startPreview3D();

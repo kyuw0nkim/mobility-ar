@@ -9,13 +9,14 @@ export const SCALE = 4; // px/mm (스캔·빈 도안 모두)
 export const GLASS = '#a9d4ee';
 // 재질 지도 (three.js: 초록 = 거칠기, 파랑 = 금속성). 차체는 반들한 도장, 유리는 매끈하게 비춤
 const MAT_BODY = 'rgb(0,115,13)', MAT_GLASS = 'rgb(0,18,70)';
+const GLASS_STOPS = [[0, '#e4f4fd'], [0.45, '#b2dbf2'], [1, '#86bfe2']];
 // 유리 칠: 위가 밝고 아래가 어두운 그라데이션 + 비스듬한 빛 줄기 (가벼운 모드처럼 반사가 없어도 유리처럼 보이게)
 function paintGlass(ctx, path, rects) {
   if (!rects.length) return;
   const y0 = Math.min(...rects.map((r) => r[1])) * K, y1 = Math.max(...rects.map((r) => r[3])) * K;
   const x0 = Math.min(...rects.map((r) => r[0])) * K, x1 = Math.max(...rects.map((r) => r[2])) * K;
   const g = ctx.createLinearGradient(0, y0, 0, y1);
-  g.addColorStop(0, '#e4f4fd'); g.addColorStop(0.45, '#b2dbf2'); g.addColorStop(1, '#86bfe2');
+  GLASS_STOPS.forEach(([p, col]) => g.addColorStop(p, col));
   ctx.save();
   ctx.clip(path, 'evenodd');
   ctx.fillStyle = g;
@@ -72,6 +73,11 @@ export function newCanvas() {
 }
 // 3D 지붕 윗면에 쓰는 지붕 색 조각: 종이 왼쪽 가장자리(그림이 없는 곳)에 칠해 둠
 export const ROOF_PATCH = [1, 140, 4, 150];
+// 3D 윗면(보닛·앞유리·짐칸 지붕 등)에 쓰는 세로 띠: 옆면 그림과 높이(Y)가 같은 자리에 지붕 색·유리·차체 색을 고르게 칠해 둠.
+// 옆 그림의 가장자리 점을 차 폭만큼 늘리면 선 하나하나가 줄무늬가 되므로. 종이 양옆 여백(그림이 없는 곳): 앞쪽 띠 = 왼쪽, 뒤쪽 띠 = 오른쪽
+export const TOP_STRIP = { front: [0, 5], rear: [204, PAPER.w] };
+// 앞·뒤 띠를 나누는 자리 (오른쪽 옆면 종이 좌표): 트럭은 운전칸/짐칸 경계, 나머지는 가운데
+export const topSplit = (side) => side.divider ?? (side.bbox[0] + side.bbox[2]) / 2;
 function copyCanvas(src) {
   const cv = newCanvas();
   cv.getContext('2d').drawImage(src, 0, 0, cv.width, cv.height);
@@ -486,6 +492,66 @@ export function extractName(src, t, hi = null) {
   return cv;
 }
 
+const inRects = (rects, X, Y) => rects.some((r) => X >= r[0] && X <= r[2] && Y >= r[1] && Y <= r[3]);
+// 점들에서 가장 넓게 칠한 색 (평균은 흰 바탕에 빨간 줄이면 분홍이 되므로, 가장 많은 색 무리만 평균)
+export function mainColor(px3) {
+  const bins = new Map();
+  for (const c of px3) {
+    const k = c.map((v) => v >> 5).join();
+    const b = bins.get(k) || { n: 0, sum: [0, 0, 0] };
+    b.n++; for (let i = 0; i < 3; i++) b.sum[i] += c[i];
+    bins.set(k, b);
+  }
+  if (!bins.size) return null;
+  const top = [...bins.values()].reduce((p, q) => (q.n > p.n ? q : p)), mid = top.sum.map((v) => v / top.n);
+  const near = px3.filter((c) => Math.hypot(c[0] - mid[0], c[1] - mid[1], c[2] - mid[2]) < 48);
+  return [0, 1, 2].map((i) => Math.round(near.reduce((a, c) => a + c[i], 0) / near.length));
+}
+// 차체 색: 창문 아래 옆면 전체의 주 색(body)과, 앞·뒤 윗면 바로 아래(실루엣에서 2.5~9mm 안쪽) 띠의 주 색(front·rear)
+function bodyColors(ctx, sides) {
+  const im = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height), out = { front: [], rear: [], body: [] };
+  const add = (list, X, Y) => { const o = (Math.round(Y * K) * im.width + Math.round(X * K)) * 4; list.push([im.data[o], im.data[o + 1], im.data[o + 2]]); };
+  const flip = (s, X) => (s.side === 'left' ? s.bbox[0] + s.bbox[2] - X : X); // 왼쪽 옆면은 앞이 왼쪽
+  for (const s of sides) {
+    const split = flip(s, s.divider ?? (s.bbox[0] + s.bbox[2]) / 2), P = s.silhouette;
+    const skip = [...s.roof, ...s.window], belt = Math.max(...s.window.map((r) => r[3])), low = Math.min(...s.lower.map((r) => r[1]));
+    const arch = (X, Y) => s.tires.some((w) => Math.hypot(X - w.cx, Y - w.cy) < w.r * 1.4);
+    for (let i = 0; i < P.length; i++) {
+      const [ax, ay] = P[i], [bx, by] = P[(i + 1) % P.length], l = Math.hypot(bx - ax, by - ay) || 1;
+      let nx = (by - ay) / l, ny = -(bx - ax) / l; // 실루엣에 수직
+      const mx = (s.bbox[0] + s.bbox[2]) / 2, my = (s.bbox[1] + s.bbox[3]) / 2;
+      if (nx * (ax - mx) + ny * (ay - my) < 0) { nx = -nx; ny = -ny; }
+      if (ny > -0.6) continue; // 위를 보는 자리만
+      const list = flip(s, ax) > flip(s, split) ? out.front : out.rear;
+      for (let d = 2.5; d <= 9; d += 0.5) {
+        const X = ax - nx * d, Y = ay - ny * d;
+        if (!inRects(skip, X, Y) && Y < low && !arch(X, Y)) add(list, X, Y);
+      }
+    }
+    for (let Y = belt + 1.5; Y < low - 1; Y += 1) for (let X = s.bbox[0] + 4; X < s.bbox[2] - 4; X += 1) if (!arch(X, Y)) add(out.body, X, Y);
+  }
+  const body = mainColor(out.body) || [255, 255, 255];
+  return { body, front: mainColor(out.front) || body, rear: mainColor(out.rear) || body };
+}
+function paintTopStrips(ec, em, t, roof) {
+  const s = t.ext.sides[0], c = bodyColors(ec, t.ext.sides), split = topSplit(s);
+  const y0 = s.bbox[1] - 3, y1 = s.bbox[3] + 3;
+  for (const end of ['front', 'rear']) {
+    const [x0, x1] = TOP_STRIP[end];
+    // 그 쪽에 있는 지붕 띠·창문만 (트럭 짐칸에는 없음). 띠의 첫머리는 실루엣 위로도 이어 칠함
+    const here = (r) => (end === 'front' ? r[2] > split + 1 : r[0] < split - 1);
+    const bar = (cx, fill, a, b) => { cx.fillStyle = fill; cx.fillRect(x0 * K, a * K, (x1 - x0) * K, (b - a) * K); };
+    bar(ec, rgb(c[end]), y0, y1); bar(em, MAT_BODY, y0, y1);
+    for (const r of s.window.filter(here)) {
+      const g = ec.createLinearGradient(0, r[1] * K, 0, r[3] * K);
+      GLASS_STOPS.forEach(([p, col]) => g.addColorStop(p, col));
+      bar(ec, g, r[1], r[3]); bar(em, MAT_GLASS, r[1], r[3]);
+    }
+    for (const r of s.roof.filter(here)) bar(ec, roof, Math.min(y0, r[1]), r[3]);
+  }
+  return c.body;
+}
+
 // 지붕 색 칸: ✓(또는 색칠)한 칸 = 안쪽이 가장 어두운 칸. swatches: 지금 도안(큰 칸) 또는 예전 도안(t.int.old.swatches)
 export function pickRoof(src, t, swatches = t.int.swatches) {
   const ctx = src.getContext('2d');
@@ -579,6 +645,8 @@ export async function paintCar(vehicle, pages = {}) {
       ec.putImageData(fill, x0, y0);
     }
   }
+  const extSheet = copyCanvas(ext); // 화면에 '찍은 도안'으로 보여 줄 것 (아래 3D용 색 띠가 없는 것)
+  const bodyColor = paintTopStrips(ec, em, t, roof);
   ec.fillStyle = roof;
   ec.fillRect(ROOF_PATCH[0] * K, ROOF_PATCH[1] * K, (ROOF_PATCH[2] - ROOF_PATCH[0]) * K, (ROOF_PATCH[3] - ROOF_PATCH[1]) * K);
   // ② 앞·뒤: 지붕 띠·창문
@@ -608,5 +676,5 @@ export async function paintCar(vehicle, pages = {}) {
     im2.save(); im2.clip(clip); im2.fillStyle = MAT_GLASS; im2.fill(glass); im2.restore();
   }
   // intSheet: ② 쪽을 찍은 그대로(지금 도안 배치) — 화면에 '찍은 도안'으로 보여 줄 때. int는 3D용(원본 배치로 되돌림)
-  return { vehicle, ext, int, intSheet: copyCanvas(intSrc), extMat, intMat, roof, roofPicked: !!pick.color, roofIndex: pick.index, name: !!name, nameCanvas: name };
+  return { vehicle, ext, extSheet, bodyColor, int, intSheet: copyCanvas(intSrc), extMat, intMat, roof, roofPicked: !!pick.color, roofIndex: pick.index, name: !!name, nameCanvas: name };
 }
