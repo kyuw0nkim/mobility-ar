@@ -1,16 +1,19 @@
 // 도안 스캔: 카메라(또는 사진)에서 네 모서리 표식을 찾아 종이를 반듯하게 편다
 //  - 도안은 6쪽(PBV(셔틀형)·택시(승용형)·트럭(화물형) × ①겉모습·②뒷모습과 실내). 쪽마다 표식 번호가 달라서 어느 차의 몇 쪽인지 바로 안다
+//  - 유아용 한 장 도안(차마다 한 장, page 'kid', 표식 232~243)도 같이 알아봄 → car-kids.js가 두 장 도안 그림으로 바꿈
 //  - 표식 귀퉁이(최대 16점)로 종이(mm) → 사진(px) 호모그래피를 구하고, 종이 mm 격자마다 사진의 그 자리를 읽어 편다
 //  - 조명 색 보정: 종이 흰색이 흰색, 표식 검정이 검정이 되게
 import { homography, applyH } from './geometry.js';
 import { CAR_TEMPLATES, PAPER } from './car-templates.js';
 import { toFullRes } from './tracking.js';
+import { KIDS_LAYOUT } from './car-kids-layout.js';
 
 // 표식 번호 → { vehicle, page, c: 종이 위 네 귀퉁이 }
 export const MARKER_MAP = new Map();
 for (const [vehicle, t] of Object.entries(CAR_TEMPLATES)) {
   for (const page of ['ext', 'int']) for (const m of t[page].markers) MARKER_MAP.set(m.id, { vehicle, page, c: m.c });
 }
+for (const [vehicle, k] of Object.entries(KIDS_LAYOUT)) for (const m of k.markers) MARKER_MAP.set(m.id, { vehicle, page: 'kid', c: m.c });
 export const pageKey = (vehicle, page) => `${vehicle}/${page}`;
 
 // 검출 결과(축소 영상 기준, sc = 원본/축소) → 가장 많이 보인 도안 쪽의 표식만
@@ -110,7 +113,7 @@ export function scanImage(detector, img, scale = 4) {
   if (!hm || !hm.ok) return { ok: false, found: ids, vehicle: found.vehicle, page: found.page, reason: found.markers.length < 3 ? 'markers' : 'fit' };
   const flat = rectify(img, hm.H, scale);
   const levels = normalizeColors(flat);
-  return { ok: true, found: ids, vehicle: found.vehicle, page: found.page, err: hm.err, image: flat, nameHi: found.page === 'ext' ? scanNameBox(img, hm.H, levels) : null };
+  return { ok: true, found: ids, vehicle: found.vehicle, page: found.page, err: hm.err, image: flat, H: hm.H, levels, nameHi: found.page === 'ext' ? scanNameBox(img, hm.H, levels) : null };
 }
 
 // 차 이름 칸만 사진에서 바로 더 촘촘하게(NAME_SCALE px/mm) 편 것: 종이 전체(4px/mm)에서 오리는 것보다 글씨가 매끈함
