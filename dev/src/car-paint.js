@@ -372,7 +372,7 @@ export function alignSide(ctx, src, s) {
 // 3D 차의 아래(바퀴 덮개 밑)·위·앞뒤 모서리가 흰 띠로 보임. 가장자리 EDGE_IN mm 안쪽의 종이색 점과
 // 실루엣 바깥 EDGE_OUT mm를 안쪽에 칠한(인쇄된 회색 덮개 포함) 색으로 채움
 export const EDGE_IN = 4, EDGE_OUT = 5; // mm
-export function bleedEdges(ctx, box, sil, paper = paperColor(ctx)) {
+export function bleedEdges(ctx, box, sil, blank = null, paper = paperColor(ctx)) {
   const [x0, y0, x1, y1] = px(box, EDGE_OUT + 1), w = x1 - x0, h = y1 - y0, N = w * h;
   const im = ctx.getImageData(x0, y0, w, h), S = im.data;
   const cc = makeCanvas(w, h);
@@ -389,12 +389,28 @@ export function bleedEdges(ctx, box, sil, paper = paperColor(ctx)) {
     const t = r + g + b || 1;
     return Math.max(Math.abs(r / t - paper[0] / sp), Math.abs(g / t - paper[1] / sp), Math.abs(b / t - paper[2] / sp)) < 0.045;
   };
+  // 빈 도안에 인쇄된 것(창문 띠·바퀴 덮개·테두리)이 찍힌 그대로 남은 점은 조금만: 흰 차의 앞뒤 가장자리가 그 회색으로 덮이지 않게
+  const B = blank ? blank.getContext('2d').getImageData(x0, y0, w, h).data : null;
+  //  (인쇄된 곳에서 1mm 안: 찍을 때 조금 밀리고 선 가장자리가 흐려 회색으로 찍힌 점까지. 색연필로 덧칠한 점(채도 높음)은 그대로 씀)
+  let nearPrint = null;
+  if (B) {
+    const pr = new Uint8Array(N);
+    for (let i = 0; i < N; i++) { const o = i * 4; pr[i] = lum(B[o], B[o + 1], B[o + 2]) > 232 && chroma(B[o], B[o + 1], B[o + 2]) < 14 ? 0 : 1; }
+    const dp = edt(pr, w, h), r1 = K * K;
+    nearPrint = new Uint8Array(N);
+    for (let i = 0; i < N; i++) nearPrint[i] = dp[i] <= r1 ? 1 : 0;
+  }
+  const printedAsIs = (o) => nearPrint && nearPrint[o >> 2] && (chroma(S[o], S[o + 1], S[o + 2]) < 40
+    || Math.abs(S[o] - B[o]) + Math.abs(S[o + 1] - B[o + 1]) + Math.abs(S[o + 2] - B[o + 2]) < 80);
   const col = new Float32Array(N * 3), wt = new Float32Array(N), todo = [];
   for (let i = 0; i < N; i++) {
     const o = i * 4;
     if (!inside[i]) { if (dOut[i] <= ro) todo.push(i); continue; }
-    if (isPaper(o)) { if (dIn[i] <= ri) todo.push(i); continue; }
-    const l = lum(S[o], S[o + 1], S[o + 2]), a = l < 0.4 * Lp && chroma(S[o], S[o + 1], S[o + 2]) < 70 ? 0.05 : 1; // 테두리 선은 조금만
+    if (isPaper(o)) {
+      if (dIn[i] <= ri) { todo.push(i); continue; }
+      // 더 안쪽 종이색(흰 차체)도 색을 줌: 안 그러면 흰 차의 가장자리가 테두리 선·바퀴 덮개 회색으로만 채워져 회색 띠가 됨
+    }
+    const l = lum(S[o], S[o + 1], S[o + 2]), a = l < 0.4 * Lp && chroma(S[o], S[o + 1], S[o + 2]) < 70 ? 0 : printedAsIs(o) ? 0.05 : 1; // 테두리 선·검정은 번지지 않게 (흰 차 가장자리가 회색 띠가 됨)
     wt[i] = a; col[i * 3] = S[o] * a; col[i * 3 + 1] = S[o + 1] * a; col[i * 3 + 2] = S[o + 2] * a;
   }
   if (!todo.length) return 0;
@@ -536,7 +552,7 @@ export async function paintCar(vehicle, pages = {}) {
     if (extK) alignSide(ec, extK, s);
     for (const h of s.hint) eraseHint(ec, h);
     if (blankExt) fillGaps(ec, blankExt, s.bbox, sil);
-    if (pages.ext) bleedEdges(ec, s.bbox, sil);
+    if (pages.ext) bleedEdges(ec, s.bbox, sil, blankExt);
     ec.save(); ec.clip(sil);
     ec.fillStyle = roof;
     for (const r of s.roof) ec.fillRect(r[0] * K, r[1] * K, (r[2] - r[0]) * K, (r[3] - r[1]) * K);
