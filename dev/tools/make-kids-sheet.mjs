@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { PDFDocument, pushGraphicsState, popGraphicsState, rectangle, clip, endPath } from 'pdf-lib';
 import { CAR_TEMPLATES } from '../src/car-templates.js';
-import { TITLE } from './car-sheet-edits.mjs';
+import { TITLE, INT_DESC } from './car-sheet-edits.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -25,6 +25,9 @@ const VEH = ['pbv', 'taxi', 'truck'];
 const SRC_PAGE = { pbv: { ext: 0, int: 1 }, taxi: { ext: 2, int: 3 }, truck: { ext: 4, int: 5 } }; // 인쇄용 도안의 쪽 (0부터)
 export const KIDS_BASE = { pbv: 232, taxi: 236, truck: 240 };
 const KIDS_INT_SCALE = 0.85;
+// 글씨 크기(mm): 아이들이 읽기 쉽게 두 장 도안보다 크게. 실내 제목·설명은 조각에서 빼고 새로 씀
+const HEAD = 5.6, DESC = 3.9, DESC_LH = 5.3;
+const INT_HEAD_H = 18; // 실내 칸 조각 위에 제목 + 설명 두 줄이 들어가는 높이
 const FONT = '"Noto Sans CJK KR", "Noto Sans KR", sans-serif';
 const PT = 72 / 25.4, PH = 297;
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -42,10 +45,10 @@ function layoutFor(vehicle) {
   const top = Math.min(R.bbox[1] - 4, R.sensor ? R.sensor[1] - 1.5 : Infinity);
   const side = { page: 'ext', box: [R.bbox[0] - 8, top, R.bbox[2] + 8, R.ground + 2], s: 1, dx: 0 };
   side.dy = 72 - side.box[1];
-  // 실내: 제목('실내 (위에서 내려다본 모습)')·설명·칸·칸 옆 화살표·택시 '문' 글씨까지
-  const ib = [12, 97.6, 207, 217], s = KIDS_INT_SCALE;
+  // 실내: 칸·칸 옆 화살표·택시 '문' 자리까지 (제목·설명은 overlay에서 크게 새로)
+  const ib = [12, 118, 207, 217], s = KIDS_INT_SCALE;
   const int = { page: 'int', box: ib, s, dx: 105 - ((ib[0] + ib[2]) / 2) * s };
-  int.dy = side.box[3] + side.dy + 1 - ib[1] * s;
+  int.dy = side.box[3] + side.dy + 1 + INT_HEAD_H - ib[1] * s;
   const sideBottom = side.box[3] + side.dy, intBottom = ib[3] * s + int.dy;
   if (intBottom > 275) throw new Error(`${vehicle}: 실내 칸이 아래 표식에 닿아요 (${intBottom.toFixed(1)}mm)`);
   // 옮긴 옆면 조각 안에 걸친 원래 '오른쪽 옆면'·'앞 →' 글씨 (택시는 지붕 센서 때문에 조각이 위로 길어서) → 흰색으로 덮음
@@ -114,10 +117,15 @@ function overlay(vehicle, L, markers) {
   s += text(105, 18.14, esc(`[유아용] ${TITLE}`), 7, 'text-anchor="middle" font-weight="700" fill="#333"');
   s += text(105, 26, '차를 색칠하고 꾸며요. 네 귀퉁이의 검은 무늬는 가리면 안돼요!', 3.8, 'text-anchor="middle" fill="#666"');
   const nx = L.name.box[0] + 2.3;
-  s += text(nx, 33.6, '내 PBV 이름', 4.2, 'font-weight="700" fill="#000"');
-  const sy = L.side.box[1] + L.side.dy - 2; // 옆면 조각 바로 위
-  s += text(30, sy, '옆모습', 4.2, 'font-weight="700" fill="#000"');
-  s += text(180, sy, t.both ? '⇄ 앞뒤 구분 없음' : '앞 →', 3.6, 'text-anchor="end" fill="#333"');
+  s += text(nx, 34.2, '내 PBV 이름', HEAD, 'font-weight="700" fill="#000"');
+  const sy = L.side.box[1] + L.side.dy - 1.5; // 옆면 조각 바로 위
+  s += text(30, sy, '옆모습', HEAD, 'font-weight="700" fill="#000"');
+  s += text(180, sy, t.both ? '⇄ 앞뒤 구분 없음' : '앞 →', 4.4, 'text-anchor="end" fill="#333"');
+  // 실내 제목 + 설명(첫 문장 / 나머지 두 줄)
+  const iy = L.int.box[1] * L.int.s + L.int.dy - INT_HEAD_H, ix = 30;
+  s += text(ix, iy + 6, '실내 (위에서 내려다본 모습)', HEAD, 'font-weight="700" fill="#333"');
+  const d = INT_DESC[vehicle], cut = d.search(/[.?!] /) + 1;
+  [d.slice(0, cut), d.slice(cut + 1)].forEach((line, k) => { s += text(ix, iy + 11.6 + k * DESC_LH, esc(line), DESC, 'fill="#555"'); });
   // 맨 아래(아래 두 표식 사이) 한 줄: 누구를 위한 차인가요?
   const qy = 284.3;
   s += text(24, qy, '우리 PBV는 누구를, 무엇을 위한 차인가요?', 3.6, 'font-weight="700" fill="#333"');
