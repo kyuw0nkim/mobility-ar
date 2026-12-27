@@ -1124,11 +1124,11 @@ function setIntroStep(step) {
     tx('btnArIntro', '알겠어요');
   } else if (step === 'drive') {
     tx('arIntroTitle', '내 PBV가 도로를 달리고 있어요');
-    tx('arIntroSub', '');
+    tx('arIntroSub', '도로에 태블릿을 비춰보며 내 PBV를 찾아봐요');
     tx('btnArIntro', '다음');
   } else {
     tx('arIntroTitle', 'PBV에 다가가면 지붕이 열려요');
-    tx('arIntroSub', '');
+    tx('arIntroSub', '도로를 달리는 PBV를 따라가보세요.<br>내 PBV의 실내는 어떨까요?', null, true);
     tx('btnArIntro', '알겠어요');
   }
   el.hidden = false;

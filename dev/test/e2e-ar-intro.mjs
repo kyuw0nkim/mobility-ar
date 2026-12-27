@@ -28,7 +28,7 @@ try {
   await tab.reload();
   await tab.waitForFunction(() => !document.getElementById('btnStart').disabled, null, { timeout: 8000 });
   await wait(500);
-  const intro = () => tab.evaluate(() => { const el = document.getElementById('arIntro'); return el.hidden ? null : { step: el.dataset.step, title: document.getElementById('arIntroTitle').innerText, btn: document.getElementById('btnArIntro').innerText, dim: getComputedStyle(el).backgroundColor }; });
+  const intro = () => tab.evaluate(() => { const el = document.getElementById('arIntro'); return el.hidden ? null : { step: el.dataset.step, title: document.getElementById('arIntroTitle').innerText, sub: document.getElementById('arIntroSub').innerText, btn: document.getElementById('btnArIntro').innerText, dim: getComputedStyle(el).backgroundColor }; });
 
   // 빈 택시 도안으로 미리보기 → [이 차로 달리기] (어느 차든 안내는 PBV)
   await tab.evaluate(() => window.__raimAR.carFlow().previewBlank('taxi'));
@@ -47,6 +47,7 @@ try {
   await tab.waitForFunction(() => !document.getElementById('arIntro').hidden, null, { timeout: 8000 }).catch(() => {});
   s = await intro();
   ok(s && s.step === 'drive' && s.title === '내 PBV가 도로를 달리고 있어요' && s.btn === '다음', `인식 후 2 달리는 안내만 ("${s && s.title}" / [${s && s.btn}])`);
+  ok(s && s.sub === '도로에 태블릿을 비춰보며 내 PBV를 찾아봐요', `2번 설명 ("${s && s.sub}")`);
   ok(s && s.dim === 'rgba(0, 0, 0, 0)', '2번은 화면을 어둡게 하지 않음');
   ok(await tab.evaluate(() => !document.querySelector('#arIntro svg') && getComputedStyle(document.querySelector('.ar-intro-pic')).display === 'none'), '2번에 그림 없음');
   await tab.screenshot({ path: shot('2-drive') });
@@ -54,6 +55,7 @@ try {
   await wait(300);
   s = await intro();
   ok(s && s.step === 'peek' && s.title === 'PBV에 다가가면 지붕이 열려요' && s.btn === '알겠어요', `[다음] → 3 지붕 안내 ("${s && s.title}" / [${s && s.btn}])`);
+  ok(s && s.sub === '도로를 달리는 PBV를 따라가보세요.\n내 PBV의 실내는 어떨까요?', `3번 설명 ("${s && s.sub.replace(/\n/g, ' / ')}")`);
   await tab.screenshot({ path: shot('3-peek') });
   await tab.click('#btnArIntro');
   await wait(1500);
