@@ -131,7 +131,7 @@ const TEX_SCALE = +(params.get('tex') || 0.5);
 // 칠하기는 작업자(다른 스레드)에서: 1초 넘게 걸리는 계산이라 여기서 하면 그동안 퍼레이드가 멈춤
 const paint = (meta) => paintForParade(meta, TEX_SCALE);
 function makeCarObj(painted) {
-  return makeDrawnCar({ length: CAR_LEN }, painted, { envMap }); // 그림자는 차 밑 바닥 그림자 (진짜 그림자는 무거워서 안 씀)
+  return makeDrawnCar({ length: CAR_LEN }, painted, { envMap, glass: false }); // 그림자는 차 밑 바닥 그림자 (진짜 그림자는 무거워서 안 씀)
 }
 // 차를 만들기만 함 (아직 길에는 없음) → enterCar로 길에 넣음
 function makeCar({ id = null, t = 0, sample = false, painted, s, isNew = false }) {

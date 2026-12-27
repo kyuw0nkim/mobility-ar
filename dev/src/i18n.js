@@ -167,7 +167,7 @@ const EN = {
   '지금은 보내지 못했어요. 다시 눌러 보고, 안 되면 직원에게 알려 주세요.': "Couldn't send it right now. Tap again, and if it still fails, please tell a staff member.",
 
   // 집에서 보기 (car.html)
-  '도로 위의 상상 · 나만의 차': 'Imagination on the Road · My Car',
+  '서울로봇인공지능과학관': 'Seoul Robot & AI Museum',
   '차를 찾을 수 없어요': "Can't find this car",
   'QR 코드를 다시 찍어 주세요.': 'Please scan the QR code again.',
   '불러오지 못했어요': "Couldn't load it",

@@ -356,16 +356,29 @@ function shadowCanvas(fr, sx, sy, xc) {
   return cv;
 }
 
+// 비치는 창문: 유리 자리(재질 지도의 파랑 = 금속성이 큰 곳)만 옅게 그려 안쪽이 보이게 함.
+// 굴절 유리(transmission)와 달리 화면을 한 번 더 그리지 않음
+export const GLASS_ALPHA = 0.8;
+const GLASS_MASK = 'smoothstep(0.1, 0.22, texture2D(metalnessMap, vMetalnessMapUv).b)';
+const seeThrough = (sh) => {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `diffuseColor.a *= mix(1.0, ${GLASS_ALPHA}, ${GLASS_MASK});\n#include <opaque_fragment>`);
+};
+// 창문 둘레 몸체의 안쪽 면: 유리 자리는 비워 둠 (반대쪽 창문 너머까지 보이게)
+const cutGlass = (sh) => {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', `if (${GLASS_MASK} > 0.5) discard;\n#include <metalnessmap_fragment>`);
+};
+
 // painted: car-paint.js paintCar() 결과 {vehicle, ext, int, extMat, intMat}
+// glass: 창문을 반투명하게 (안쪽이 비침). 차가 작게 여러 대 나오는 퍼레이드와 가벼운 모드는 칠한 유리 그대로
 // envMap: carEnvironment(renderer). 있으면 창문이 주변을 비추는 매끈한 유리(가벼운 모드는 칠한 그라데이션만)
-export function makeDrawnCar(dims, painted, { lite = false, envMap = null, groundShadow = true } = {}) {
+export function makeDrawnCar(dims, painted, { lite = false, envMap = null, groundShadow = true, glass = true } = {}) {
   const fr = carFrame(painted.vehicle, dims.length);
   const { W, H, zBelt, zBot } = fr;
   const Mat = lite ? THREE.MeshLambertMaterial : THREE.MeshStandardMaterial;
   const extra = lite ? {} : { roughness: 0.45, metalness: 0.05 };
   const texExt = canvasTexture(painted.ext), texInt = canvasTexture(painted.int);
   // 몸체 재질: 거칠기·금속성 지도(유리 자리만 매끈하게) + 주변 반사
-  const glassy = !lite && painted.extMat;
+  const glassy = !lite && painted.extMat, clear = !!(glassy && glass);
   const matMap = (cv) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.NoColorSpace; return t; };
   const mapExt = glassy ? matMap(painted.extMat) : null, mapInt = glassy ? matMap(painted.intMat) : null;
   const bodyOpts = (mm) => (glassy ? { roughness: 1, metalness: 1, roughnessMap: mm, metalnessMap: mm, envMap, envMapIntensity: envMap ? 0.4 : 0 } : extra);
@@ -384,10 +397,22 @@ export function makeDrawnCar(dims, painted, { lite = false, envMap = null, groun
   const innerMat = new Mat({ color: wall, side: THREE.BackSide, clippingPlanes: [lowerPlane], ...extra });
   const lidMats = [new Mat({ map: texExt, clippingPlanes: [upperPlane], transparent: false, ...bodyOpts(mapExt) }), new Mat({ map: texInt, clippingPlanes: [upperPlane], transparent: false, ...bodyOpts(mapInt) })];
   const lower = new THREE.Mesh(geo, lowerMats), inner = new THREE.Mesh(geo, innerMat), lid = new THREE.Mesh(geo, lidMats);
-  for (const m of [lower, inner, lid]) m.onBeforeRender = () => updatePlanes(g.matrixWorld);
+  const lidParts = [lid], inMats = [];
+  if (clear) {
+    for (const mt of lidMats) mt.onBeforeCompile = seeThrough;
+    for (const mm of [mapExt, mapInt]) {
+      const mt = new Mat({ color: wall, side: THREE.BackSide, clippingPlanes: [upperPlane], roughness: 0.9, metalness: 0, metalnessMap: mm });
+      mt.onBeforeCompile = cutGlass;
+      inMats.push(mt);
+    }
+    const lidIn = new THREE.Mesh(geo, inMats);
+    lidIn.renderOrder = 1;
+    lidParts.push(lidIn);
+  }
+  for (const m of [lower, inner, ...lidParts]) m.onBeforeRender = () => updatePlanes(g.matrixWorld);
   lid.renderOrder = 2;
   const lidGroup = new THREE.Group();
-  lidGroup.add(lid);
+  lidGroup.add(...lidParts);
   g.add(lower, inner, lidGroup);
 
   // 실내 바닥 (② 실내 그림)
@@ -423,6 +448,7 @@ export function makeDrawnCar(dims, painted, { lite = false, envMap = null, groun
   const brake = new THREE.Mesh(new THREE.PlaneGeometry(0.045 * H, 0.84 * W), brakeMat);
   brake.position.set(backXAt(fr, zb) - 0.004 * fr.L, 0, zb);
   brake.rotation.y = -Math.PI / 2;
+  brake.renderOrder = 3; // 반투명 창문(lid)보다 나중에
   g.add(brake);
   if (painted.nameCanvas) g.add(nameDecal(fr, painted.nameCanvas, Mat));
 
@@ -432,12 +458,13 @@ export function makeDrawnCar(dims, painted, { lite = false, envMap = null, groun
     if (Math.abs(t - open) < 0.005) return;
     open = t;
     lidGroup.visible = t < 0.98;
-    for (const mt of [...lidMats, sensorMat]) {
+    for (const mt of [...lidMats, ...inMats, sensorMat]) {
       mt.opacity = 1 - t;
-      const tr = t > 0.005;
-      if (mt.transparent !== tr) { mt.transparent = tr; mt.depthWrite = !tr; mt.needsUpdate = true; }
+      const fade = t > 0.005, tr = fade || (clear && lidMats.includes(mt));
+      if (mt.transparent !== tr) { mt.transparent = tr; mt.needsUpdate = true; }
+      mt.depthWrite = !fade;
     }
-    floor.visible = inner.visible = cabin.visible = t > 0.005;
+    floor.visible = inner.visible = cabin.visible = clear || t > 0.005;
   }
   setOpen(0);
   g.userData = {

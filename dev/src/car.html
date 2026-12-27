@@ -9,7 +9,8 @@
 /*THEME*/
   body { min-height: 100%; overflow-x: hidden; }
   .page { min-height: 100vh; display: flex; flex-direction: column; gap: 14px; padding: 16px; max-width: 760px; margin: 0 auto; }
-  .kick { margin: 4px 0 0; color: var(--c-301); font-weight: 750; font-size: .95rem; }
+  .kick { margin: 4px 0 0; line-height: 0; }
+  .kick img { height: 26px; width: auto; max-width: 70vw; }
   .title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: clamp(1.4rem, 6vw, 2rem); font-weight: 850; color: var(--c-301); letter-spacing: -0.03em; }
   .title img { height: clamp(44px, 12vw, 70px); max-width: 70vw; object-fit: contain; background: #fff; border-radius: 12px; padding: 4px 10px; box-shadow: 0 2px 10px rgba(0,40,80,.08); }
   .stage { position: relative; height: min(46vh, 520px); border-radius: 22px; overflow: hidden; touch-action: none; }
@@ -29,7 +30,7 @@
 <body>
 <div class="room-bg"></div>
 <main class="page" id="page">
-  <p class="kick">도로 위의 상상 · 나만의 차</p>
+  <p class="kick"><img src="assets/museum-logo.png" alt="서울로봇인공지능과학관" width="378" height="65"></p>
   <p class="card glass" id="loading">차를 불러오는 중이에요…</p>
 </main>
 <!--APP-->

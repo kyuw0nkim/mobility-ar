@@ -13,7 +13,8 @@ const qs = new URLSearchParams(location.search);
 const id = qs.get('id') || '';
 // 태블릿에서 영어로 본 관람객의 QR에는 &lang=en이 붙음
 setLang(qs.get('lang') === 'en' ? 'en' : 'ko');
-const KICK = () => `<p class="kick">${t('도로 위의 상상 · 나만의 차')}</p>`;
+// 맨 위 왼쪽: 서울로봇인공지능과학관 로고 (사진 저장 오른쪽 아래와 같은 그림, 한글·영어가 함께 있어 언어와 상관없이 같음)
+const KICK = () => `<p class="kick"><img src="assets/museum-logo.png" alt="${t('서울로봇인공지능과학관')}" width="378" height="65"></p>`;
 page.innerHTML = `${KICK()}<p class="card glass" id="loading">${t('차를 불러오는 중이에요…')}</p>`;
 document.title = t('나만의 차');
 // 연구용 기록 (서버에서 켰을 때만): 이 페이지를 연 한 번(hid) = 한 줄. 휴대폰을 알아보는 번호는 남기지 않음
@@ -34,7 +35,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') sendHome();
   else if (shownAt === null) { shownAt = performance.now(); dirty = true; } // 돌아옴: 보이는 시간을 다시 셈
 });
-const vehicleName = (v) => (CAR_TEMPLATES[v] ? vName(v) : t('차'));
+// 이 페이지에서는 괄호 설명((셔틀형)·(Shuttle) 등) 없이 짧은 이름만: PBV·택시·트럭
+const vehicleName = (v) => (CAR_TEMPLATES[v] ? vName(v).replace(/\s*\(.*\)\s*$/, '') : t('차'));
 
 function gone(title, msg, vars) {
   page.innerHTML = `${KICK()}<section class="card glass gone"><h1></h1><p></p></section>`;

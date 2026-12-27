@@ -373,21 +373,59 @@ export function alignSide(ctx, src, s) {
   return { moved, f };
 }
 
+// feat인 점 가운데 가장 가까운 점의 번호 (없으면 -1). 앞뒤로 두 번 훑는 근사
+function nearestOf(feat, w, h) {
+  const n = new Int32Array(w * h).fill(-1), d = new Float32Array(w * h).fill(1e12);
+  for (let i = 0; i < w * h; i++) if (feat[i]) { n[i] = i; d[i] = 0; }
+  const look = (x, y, dx, dy) => {
+    const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= w || Y >= h) return;
+    const j = n[Y * w + X]; if (j < 0) return;
+    const i = y * w + x, a = j % w - x, b = Math.floor(j / w) - y, q = a * a + b * b;
+    if (q < d[i]) { d[i] = q; n[i] = j; }
+  };
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) { look(x, y, -1, 0); look(x, y, 0, -1); look(x, y, -1, -1); look(x, y, 1, -1); }
+    for (let x = w - 1; x >= 0; x--) look(x, y, 1, 0);
+  }
+  for (let y = h - 1; y >= 0; y--) {
+    for (let x = w - 1; x >= 0; x--) { look(x, y, 1, 0); look(x, y, 0, 1); look(x, y, 1, 1); look(x, y, -1, 1); }
+    for (let x = 0; x < w; x++) look(x, y, -1, 0);
+  }
+  return n;
+}
+function silMask(sil, x0, y0, w, h) {
+  const c = makeCanvas(w, h).getContext('2d'); c.translate(-x0, -y0); c.fill(sil);
+  const A = c.getImageData(0, 0, w, h).data, m = new Uint8Array(w * h);
+  for (let i = 0; i < m.length; i++) m[i] = A[i * 4 + 3] > 128 ? 1 : 0;
+  return m;
+}
+
 // ── 가장자리 번지기 ──
 // 도안을 찍어 펼 때 종이가 휘거나 살짝 어긋나면(1~3mm) 실루엣 가장자리에서 그림 바깥 흰 종이가 잡혀
-// 3D 차의 아래(바퀴 덮개 밑)·위·앞뒤 모서리가 흰 띠로 보임. 가장자리 EDGE_IN mm 안쪽의 종이색 점과
-// 실루엣 바깥 EDGE_OUT mm를 안쪽에 칠한(인쇄된 회색 덮개 포함) 색으로 채움
-export const EDGE_IN = 4, EDGE_OUT = 5; // mm
+// 3D 차의 아래(바퀴 덮개 밑)·위·앞뒤 모서리가 흰 띠로 보임. 가장자리 EDGE_IN mm 안쪽의 종이색 점은 bleedEdges가,
+// 실루엣 바깥 EDGE_OUT mm는 지붕·창문까지 칠한 뒤 extendOut이 채움. 둘 다 색을 섞지 않고 바로 안쪽 색을 그대로 이어 감
+// (예전에는 둘레 색을 모두 섞어서 창문·덮개·테두리 선이 어중간한 회색 띠가 됐음)
+export const EDGE_IN = 4, EDGE_OUT = 5, EDGE_LINE = 1; // mm (EDGE_LINE: 인쇄된 테두리 선이 있는 폭)
+export function extendOut(ctx, box, sil) {
+  const [x0, y0, x1, y1] = px(box, EDGE_OUT + 1), w = x1 - x0, h = y1 - y0, N = w * h;
+  const im = ctx.getImageData(x0, y0, w, h), S = im.data;
+  const inside = silMask(sil, x0, y0, w, h);
+  const dIn = edt(inside.map((v) => 1 - v), w, h), dOut = edt(inside, w, h);
+  const rl = (EDGE_LINE * K) ** 2, ro = (EDGE_OUT * K) ** 2;
+  const n = nearestOf(dIn.map((v) => (v > rl ? 1 : 0)), w, h);
+  // 테두리 선 자리(안쪽 EDGE_LINE mm)까지 덮어 3D 모서리에 검은 선·회색이 남지 않게
+  for (let i = 0; i < N; i++) {
+    if (dIn[i] > rl || dOut[i] > ro || n[i] < 0) continue;
+    const o = i * 4, j = n[i] * 4; S[o] = S[j]; S[o + 1] = S[j + 1]; S[o + 2] = S[j + 2];
+  }
+  ctx.putImageData(im, x0, y0);
+}
 export function bleedEdges(ctx, box, sil, blank = null, paper = paperColor(ctx)) {
   const [x0, y0, x1, y1] = px(box, EDGE_OUT + 1), w = x1 - x0, h = y1 - y0, N = w * h;
   const im = ctx.getImageData(x0, y0, w, h), S = im.data;
-  const cc = makeCanvas(w, h);
-  const c2 = cc.getContext('2d'); c2.translate(-x0, -y0); c2.fill(sil);
-  const A = c2.getImageData(0, 0, w, h).data;
-  const inside = new Uint8Array(N);
-  for (let i = 0; i < N; i++) inside[i] = A[i * 4 + 3] > 128 ? 1 : 0;
-  const dIn = edt(inside.map((v) => 1 - v), w, h), dOut = edt(inside, w, h);
-  const ri = (EDGE_IN * K) ** 2, ro = (EDGE_OUT * K) ** 2;
+  const inside = silMask(sil, x0, y0, w, h);
+  const dIn = edt(inside.map((v) => 1 - v), w, h);
+  const ri = (EDGE_IN * K) ** 2, rl = (EDGE_LINE * K) ** 2;
   const Lp = lum(...paper), sp = paper[0] + paper[1] + paper[2] || 1;
   const isPaper = (o) => {
     const r = S[o], g = S[o + 1], b = S[o + 2];
@@ -395,37 +433,41 @@ export function bleedEdges(ctx, box, sil, blank = null, paper = paperColor(ctx))
     const t = r + g + b || 1;
     return Math.max(Math.abs(r / t - paper[0] / sp), Math.abs(g / t - paper[1] / sp), Math.abs(b / t - paper[2] / sp)) < 0.045;
   };
-  // 빈 도안에 인쇄된 것(창문 띠·바퀴 덮개·테두리)이 찍힌 그대로 남은 점은 조금만: 흰 차의 앞뒤 가장자리가 그 회색으로 덮이지 않게
+  // 빈 도안에 인쇄된 것(창문 띠·바퀴 덮개·테두리)이 찍힌 그대로 남은 점은 차체 색으로 쓰지 않음: 흰 차의 앞뒤 가장자리가 그 회색으로 덮이지 않게
   const B = blank ? blank.getContext('2d').getImageData(x0, y0, w, h).data : null;
   //  (인쇄된 곳에서 1mm 안: 찍을 때 조금 밀리고 선 가장자리가 흐려 회색으로 찍힌 점까지. 색연필로 덧칠한 점(채도 높음)은 그대로 씀)
-  let nearPrint = null;
+  let nearPrint = null, printed = null;
   if (B) {
     const pr = new Uint8Array(N);
     for (let i = 0; i < N; i++) { const o = i * 4; pr[i] = lum(B[o], B[o + 1], B[o + 2]) > 232 && chroma(B[o], B[o + 1], B[o + 2]) < 14 ? 0 : 1; }
+    printed = pr;
     const dp = edt(pr, w, h), r1 = K * K;
     nearPrint = new Uint8Array(N);
     for (let i = 0; i < N; i++) nearPrint[i] = dp[i] <= r1 ? 1 : 0;
   }
-  const printedAsIs = (o) => nearPrint && nearPrint[o >> 2] && (chroma(S[o], S[o + 1], S[o + 2]) < 40
-    || Math.abs(S[o] - B[o]) + Math.abs(S[o + 1] - B[o + 1]) + Math.abs(S[o + 2] - B[o + 2]) < 80);
-  const col = new Float32Array(N * 3), wt = new Float32Array(N), todo = [];
+  // 색을 가져올 점: 안쪽에 실제로 칠한(또는 인쇄된) 점만. 가장자리의 검은 테두리 선은 뺌(더 안쪽의 검정은 아이가 칠한 것)
+  //  body = 차체 색으로 써도 되는 점, any = 인쇄된 회색 덮개·창문까지
+  const body = new Uint8Array(N), any = new Uint8Array(N), todo = [];
   for (let i = 0; i < N; i++) {
     const o = i * 4;
-    if (!inside[i]) { if (dOut[i] <= ro) todo.push(i); continue; }
-    if (isPaper(o)) {
-      if (dIn[i] <= ri) { todo.push(i); continue; }
-      // 더 안쪽 종이색(흰 차체)도 색을 줌: 안 그러면 흰 차의 가장자리가 테두리 선·바퀴 덮개 회색으로만 채워져 회색 띠가 됨
+    if (!inside[i]) continue;
+    if (dIn[i] <= ri) {
+      // 인쇄된 밝은 회색(휠)은 종이색과 비슷해도 메울 틈이 아님
+      if (isPaper(o)) { if (!printed || !printed[i] || lum(B[o], B[o + 1], B[o + 2]) < 170) todo.push(i); continue; }
+      if (dIn[i] <= rl || (lum(S[o], S[o + 1], S[o + 2]) < 0.4 * Lp && chroma(S[o], S[o + 1], S[o + 2]) < 70)) continue;
     }
-    const l = lum(S[o], S[o + 1], S[o + 2]), a = l < 0.4 * Lp && chroma(S[o], S[o + 1], S[o + 2]) < 70 ? 0 : printedAsIs(o) ? 0.05 : 1; // 테두리 선·검정은 번지지 않게 (흰 차 가장자리가 회색 띠가 됨)
-    wt[i] = a; col[i * 3] = S[o] * a; col[i * 3 + 1] = S[o + 1] * a; col[i * 3 + 2] = S[o + 2] * a;
+    any[i] = 1;
+    // 인쇄된 곳 1mm 안의 옅은 회색은 덮개가 밀려 찍힌 것이라 차체 색으로 쓰지 않음
+    if (!nearPrint || !nearPrint[i] || chroma(S[o], S[o + 1], S[o + 2]) >= 40) body[i] = 1;
   }
   if (!todo.length) return 0;
-  const pp = pushPull(col, wt, w, h);
+  // 섞지 않고 가장 가까운 점의 색을 그대로 이어 감: 차체 자리는 차체 색에서, 인쇄된 덮개 자리는 아무 데서나
+  const nb = nearestOf(body, w, h), na = nearestOf(any, w, h), D = new Uint8ClampedArray(S);
   for (const i of todo) {
-    const a = pp.a[i]; if (a <= 0) continue;
-    const o = i * 4;
-    S[o] = pp.c[i * 3] / a; S[o + 1] = pp.c[i * 3 + 1] / a; S[o + 2] = pp.c[i * 3 + 2] / a;
+    const j = !printed || !printed[i] ? (nb[i] >= 0 ? nb[i] : na[i]) : na[i];
+    if (j >= 0) for (let k = 0; k < 3; k++) D[i * 4 + k] = S[j * 4 + k];
   }
+  S.set(D);
   ctx.putImageData(im, x0, y0);
   return todo.length;
 }
@@ -645,7 +687,8 @@ export async function paintCar(vehicle, pages = {}) {
       ec.putImageData(fill, x0, y0);
     }
   }
-  const extSheet = copyCanvas(ext); // 화면에 '찍은 도안'으로 보여 줄 것 (아래 3D용 색 띠가 없는 것)
+  const extSheet = copyCanvas(ext); // 화면에 '찍은 도안'으로 보여 줄 것 (아래 3D용 색 띠·번지기가 없는 것)
+  if (pages.ext) for (const s of t.ext.sides) extendOut(ec, s.bbox, silPath(s.silhouette));
   const bodyColor = paintTopStrips(ec, em, t, roof);
   ec.fillStyle = roof;
   ec.fillRect(ROOF_PATCH[0] * K, ROOF_PATCH[1] * K, (ROOF_PATCH[2] - ROOF_PATCH[0]) * K, (ROOF_PATCH[3] - ROOF_PATCH[1]) * K);
