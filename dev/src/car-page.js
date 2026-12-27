@@ -35,7 +35,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') sendHome();
   else if (shownAt === null) { shownAt = performance.now(); dirty = true; } // 돌아옴: 보이는 시간을 다시 셈
 });
-const vehicleName = (v) => (CAR_TEMPLATES[v] ? vName(v) : t('차'));
+// 이 페이지에서는 괄호 설명((셔틀형)·(Shuttle) 등) 없이 짧은 이름만: PBV·택시·트럭
+const vehicleName = (v) => (CAR_TEMPLATES[v] ? vName(v).replace(/\s*\(.*\)\s*$/, '') : t('차'));
 
 function gone(title, msg, vars) {
   page.innerHTML = `${KICK()}<section class="card glass gone"><h1></h1><p></p></section>`;
