@@ -1,6 +1,6 @@
-// AR 처음 안내 팝업 2개가 차례로 뜨는지 (시험 서버 tools/serve.mjs, 가짜 ARCore, 태블릿 가로 1280x800)
-//  1 표식 2개를 비춰 주세요 → [알겠어요] → 표식 안내는 닫히고 바로 2 '내 PBV가 도로를 달리고 있어요 / PBV에 다가가면 지붕이 열려요' → [알겠어요]
-//  - 택시로 달려도 이름은 PBV, 2는 차가 보이게 화면을 어둡게 하지 않음, 차가 나타난 뒤에도 다시 안 뜸
+// AR 처음 안내 팝업 3개가 차례로 뜨는지 (시험 서버 tools/serve.mjs, 가짜 ARCore, 태블릿 가로 1280x800)
+//  1 표식 2개를 비춰 주세요 → [알겠어요]는 닫기만 → 표식을 알아봐 차가 나타나면 → 2 내 PBV가 도로를 달리고 있어요 → [다음] → 3 PBV에 다가가면 지붕이 열려요 → [알겠어요]
+//  - 택시로 달려도 이름은 PBV, 2·3은 하나씩 따로, 차가 보이게 화면을 어둡게 하지 않음, 그림 없음
 // 먼저: node build.mjs && cp -r test/xr-mock dist/   (화면 사진: test/intro-*.png 또는 인자로 준 폴더)
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -42,18 +42,22 @@ try {
 
   await tab.click('#btnArIntro');
   await wait(300);
+  ok(!(await intro()), '[알겠어요] → 표식 안내만 닫히고 다음 안내는 아직 (인식 전)');
+  await tab.waitForFunction(() => window.__raimAR.state.ready, null, { timeout: 20000 });
+  await tab.waitForFunction(() => !document.getElementById('arIntro').hidden, null, { timeout: 8000 }).catch(() => {});
   s = await intro();
-  const want = '내 PBV가 도로를 달리고 있어요\nPBV에 다가가면 지붕이 열려요';
-  ok(s && s.step === 'car' && s.title === want && s.btn === '알겠어요', `[알겠어요] → 표식 안내 닫히고 2 한 팝업에 두 문장 ("${s && s.title.replace(/\n/g, ' / ')}")`);
+  ok(s && s.step === 'drive' && s.title === '내 PBV가 도로를 달리고 있어요' && s.btn === '다음', `인식 후 2 달리는 안내만 ("${s && s.title}" / [${s && s.btn}])`);
   ok(s && s.dim === 'rgba(0, 0, 0, 0)', '2번은 화면을 어둡게 하지 않음');
   ok(await tab.evaluate(() => !document.querySelector('#arIntro svg') && getComputedStyle(document.querySelector('.ar-intro-pic')).display === 'none'), '2번에 그림 없음');
-  await tab.screenshot({ path: shot('2-car') });
+  await tab.screenshot({ path: shot('2-drive') });
   await tab.click('#btnArIntro');
   await wait(300);
-  ok(!(await intro()), '[알겠어요] → 닫힘');
-  await tab.waitForFunction(() => window.__raimAR.state.ready, null, { timeout: 20000 });
-  await wait(2500);
-  ok(!(await intro()), '내 차가 나타난 뒤에도 다시 안 뜸');
+  s = await intro();
+  ok(s && s.step === 'peek' && s.title === 'PBV에 다가가면 지붕이 열려요' && s.btn === '알겠어요', `[다음] → 3 지붕 안내 ("${s && s.title}" / [${s && s.btn}])`);
+  await tab.screenshot({ path: shot('3-peek') });
+  await tab.click('#btnArIntro');
+  await wait(1500);
+  ok(!(await intro()), '[알겠어요] → 닫히고 다시 안 뜸');
   ok(errs.length === 0, `페이지 오류 없음 ${errs.join(' / ')}`);
 } finally {
   await browser.close();
