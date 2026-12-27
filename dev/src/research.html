@@ -64,6 +64,16 @@
     <p class="err" id="pruneErr"></p>
   </section>
 
+  <section id="staffBox" hidden>
+    <h2>직원 기록 표시</h2>
+    <p>직원이 시험한 관람·도안을 분석에서 빼려면 QR 차 번호나 보관 번호(<code>cars.csv</code>의 <code>id</code>·<code>car</code>), 관람 번호(<code>sid</code>)를 넣어 주세요. 여러 개는 쉼표로 나눠요.
+      차 번호를 넣으면 그 차를 찍은 관람도 같이 표시돼요. 지우지 않고 <code>visits.csv</code>·<code>cars.csv</code>의 <code>staff</code> 칸만 1이 돼요.</p>
+    <p class="hint">태블릿 관리자 화면에서 [직원 시험]을 켜 두고 한 관람은 저절로 표시돼요. 2번에서 ZIP을 고르거나 받은 뒤에 쓸 수 있고, 목록은 ZIP 안 <code>staff.txt</code>에 남아요(줄을 지우면 풀림).</p>
+    <div class="row"><input id="staffIds" type="text" autocomplete="off" placeholder="예: hub4afawwi, 4di48uhzi4"><input id="staffMemo" type="text" autocomplete="off" placeholder="메모 (예: 라임야호 직원 시험)" style="flex:1 1 160px"><button class="btn secondary" id="staffAdd">직원 기록으로 표시</button></div>
+    <p id="staffMsg"></p>
+    <p class="err" id="staffErr"></p>
+  </section>
+
   <section id="delBox" hidden>
     <h2>보호자가 지워 달라고 할 때</h2>
     <p>QR 주소 끝의 차 번호(<code>id=</code> 뒤 10글자)를 넣어 주세요. 여러 대는 쉼표로 나눠요. 서버에서 그 차의 도안을 지워요.</p>

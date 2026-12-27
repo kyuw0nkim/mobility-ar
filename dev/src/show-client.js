@@ -4,7 +4,7 @@
 // (줄인 JPEG에서 다시 오리면 흐릿하고 가장자리가 지저분해서. 예전에 올린 차는 이름 그림이 없어 사진에서 다시 오려 냄).
 import qrcode from 'qrcode-generator';
 import { API, paintFromServer } from './car-load.js';
-import { setResearch } from './research.js';
+import { setResearch, staffTest } from './research.js';
 
 export { API, paintFromServer };
 const SEND_SCALE = 0.75; // 도안 사진을 3px/mm로 줄여 보냄 (한 장 약 60~120KB)
@@ -50,7 +50,7 @@ function pageJpeg(cv) {
 
 function carBody(snap, extra) {
   const nm = snap.painted && snap.painted.nameCanvas;
-  return JSON.stringify({ vehicle: snap.vehicle, ext: pageJpeg(snap.ext), int: pageJpeg(snap.int), name: nm ? nm.toDataURL('image/png') : null, dev: deviceId(), ...extra });
+  return JSON.stringify({ vehicle: snap.vehicle, ext: pageJpeg(snap.ext), int: pageJpeg(snap.int), name: nm ? nm.toDataURL('image/png') : null, dev: deviceId(), ...(staffTest() ? { staff: true } : {}), ...extra });
 }
 
 // snap: {vehicle, ext: 캔버스|null, int: 캔버스|null} → {id}

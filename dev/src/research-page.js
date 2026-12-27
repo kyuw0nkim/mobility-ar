@@ -2,7 +2,7 @@
 // ZIP 안은 내려받기 명령의 research-data/ 폴더와 똑같은 모양 (raw/*.jsonl, *.csv, images/, diorama.json)
 // 그래서 풀어 둔 폴더에서 명령(--out)이나 research-plots.py를 그대로 이어 쓸 수 있음
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
-import { RAW_KINDS, buildTables, mergeLines } from './research-table.js';
+import { RAW_KINDS, buildTables, mergeLines, parseStaff } from './research-table.js';
 
 const $ = (id) => document.getElementById(id);
 const DIR = 'research-data/';
@@ -32,7 +32,7 @@ $('open').onclick = async () => {
   try {
     await showStat();
     if ($('remember').checked) localStorage.setItem(KEY, token); else localStorage.removeItem(KEY);
-    for (const id of ['statBox', 'dlBox', 'delBox']) $(id).hidden = false;
+    for (const id of ['statBox', 'dlBox', 'staffBox', 'delBox']) $(id).hidden = false;
   } catch (e) { $('keyErr').textContent = e.message; }
 };
 $('remember').onchange = () => { if (!$('remember').checked) localStorage.removeItem(KEY); };
@@ -59,7 +59,8 @@ $('prev').onchange = async () => {
   try {
     base = readZip(new Uint8Array(await f.arrayBuffer()));
     const n = (k) => (base.get(`raw/${k}.jsonl`) ? lines(base.get(`raw/${k}.jsonl`)).length : 0);
-    $('prevInfo').textContent = `지난번 것: 관람 ${n('visit')}줄, 보관한 차 ${new Set(lines(base.get('raw/cars.jsonl')).map((l) => JSON.parse(l).id)).size}대`;
+    const st = parseStaff(base.get('staff.txt') ? strFromU8(base.get('staff.txt')) : '').length;
+    $('prevInfo').textContent = `지난번 것: 관람 ${n('visit')}줄, 보관한 차 ${new Set(lines(base.get('raw/cars.jsonl')).map((l) => JSON.parse(l).id)).size}대${st ? `, 직원 기록 목록 ${st}개` : ''}`;
   } catch (e) { $('dlErr').textContent = e.message; $('prev').value = ''; }
 };
 const lines = (u8) => (u8 ? strFromU8(u8).split('\n').filter(Boolean) : []);
@@ -100,7 +101,10 @@ async function assemble(prev, fresh, images) {
   try { const r = await fetch('diorama.json', { cache: 'no-store' }); if (r.ok) diorama = await r.json(); } catch (e) { /* 없으면 지난번 것 */ }
   if (!diorama && prev && prev.get('diorama.json')) diorama = JSON.parse(strFromU8(prev.get('diorama.json')));
   if (diorama) out.set('diorama.json', strToU8(JSON.stringify(diorama, null, 1)));
-  const { files, counts } = buildTables(merged, diorama);
+  // 직원 기록 목록(staff.txt)은 지난번 ZIP에서 그대로 이어 감 (아래 '직원 기록 표시'가 덧붙임)
+  const staffText = prev && prev.get('staff.txt') ? strFromU8(prev.get('staff.txt')) : '';
+  if (staffText) out.set('staff.txt', strToU8(staffText));
+  const { files, counts } = buildTables(merged, diorama, null, parseStaff(staffText));
   for (const [n, t] of Object.entries(files)) out.set(n, strToU8(t));
   if (prev) for (const [p, d] of prev) if (p.startsWith('images/')) out.set(p, d);
   for (const [p, d] of images) out.set(p, d);
@@ -174,6 +178,29 @@ $('prune').onclick = async () => {
     lastFresh = null;
     await showStat();
   } catch (e) { $('pruneErr').textContent = e.message; b.disabled = false; }
+};
+
+// 직원 기록 표시: 차 번호(QR·보관 번호)나 관람 sid를 staff.txt에 더하고 표를 다시 만들어 새 ZIP으로 (지우지 않음, staff 칸만 1)
+$('staffAdd').onclick = async () => {
+  const ids = $('staffIds').value.split(/[,\s]+/).map((x) => x.trim()).filter(Boolean);
+  const memo = $('staffMemo').value.replace(/[\r\n#]/g, ' ').trim();
+  $('staffErr').textContent = ''; $('staffMsg').textContent = '';
+  if (!base) { $('staffErr').textContent = '먼저 2번에서 지난번 ZIP을 고르거나 내려받아 주세요.'; return; }
+  if (!ids.length || !ids.every((x) => /^[a-z0-9]{6,20}$/.test(x))) { $('staffErr').textContent = '번호를 확인해 주세요 (영어 소문자와 숫자, 차 번호는 10글자).'; return; }
+  const b = $('staffAdd'); b.disabled = true;
+  try {
+    const old = base.get('staff.txt') ? strFromU8(base.get('staff.txt')) : '# 직원 기록 목록: 한 줄에 번호 하나 (QR 차 번호·보관 번호·관람 sid), # 뒤는 메모. 줄을 지우면 표시가 풀려요\n';
+    const have = new Set(parseStaff(old));
+    const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+    const add = ids.filter((x) => !have.has(x));
+    const text = old + add.map((x) => `${x}  # ${memo ? memo + ', ' : ''}${day} 표시`).join('\n') + (add.length ? '\n' : '');
+    const prev = new Map(base);
+    prev.set('staff.txt', strToU8(text));
+    const { out, counts } = await assemble(prev, {}, new Map());
+    base = out;
+    const { name } = saveZip(out, '-staff');
+    $('staffMsg').innerHTML = `<span class="ok">${add.length}개를 더했어요${ids.length > add.length ? ` (${ids.length - add.length}개는 이미 있음)` : ''}. 지금 직원 기록: 관람 ${counts.staffVisits}번, 차 ${counts.staffCars}대.</span> 새 ZIP(${name})을 받았어요. 다음에는 이 ZIP을 골라 주세요.`;
+  } catch (e) { $('staffErr').textContent = e.message; } finally { b.disabled = false; }
 };
 
 // 보호자 요청: 차 번호로 지우기 (명령의 --delete와 같음)

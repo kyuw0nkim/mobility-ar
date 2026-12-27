@@ -27,7 +27,7 @@ import { XRCameraReader } from './xr-camera.js';
 import { XRPairMapper } from './xr-mapper.js';
 import { createAdminGate } from './admin.js';
 import { showAvailable, sendCar, carPageUrl, qrSvg, deviceId } from './show-client.js';
-import { visit, researchOn } from './research.js';
+import { visit, researchOn, staffTest, setStaffTest } from './research.js';
 import { t as tr, tx, bind, setLang, getLang, wireLangSwitch, vehicleName } from './i18n.js';
 import { carSnapshot } from './car-snapshot.js';
 import { CAR_TEMPLATES } from './car-templates.js';
@@ -213,6 +213,8 @@ $('btnBragHome').onclick = () => closeBrag('skip');
 $('btnBragDone').onclick = () => closeBrag('done');
 // 관람 중에 페이지가 닫히면 그때까지의 기록이라도 보냄
 window.addEventListener('pagehide', () => visit.end('pagehide', { beacon: true }));
+// 화면이 꺼지거나 다른 앱으로 가면 그때까지를 보내 둠 (그대로 탭이 닫히면 pagehide가 안 와서 하루 마지막 관람이 사라졌음)
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') visit.checkpoint(); });
 $('brag').addEventListener('pointerdown', () => { if (brag) bragTimer(brag.id ? BRAG_DONE_MS : BRAG_IDLE_MS); });
 
 const markerVis = new Map();
@@ -371,6 +373,16 @@ function showLite() {
   $('lastRun').innerHTML = lr;
 }
 // 가벼운 모드 바꾸기: 렌더러를 새로 만들어야 해서 페이지를 다시 연다
+// 직원 시험 표시 (연구 분석에서 뺄 수 있게): 켜진 동안 처음 화면 오른쪽 위에 '직원 시험 중'
+function showStaff() {
+  const on = staffTest();
+  $('btnStaff').textContent = on ? '직원 시험 켬 (오늘 자정까지)' : '직원 시험 끔';
+  $('btnStaff').classList.toggle('off', !on);
+  $('staffTag').hidden = !on;
+}
+$('btnStaff').onclick = () => { setStaffTest(!staffTest()); showStaff(); };
+showStaff();
+setInterval(showStaff, 60000); // 자정이 지나면 저절로 꺼짐
 $('btnLite').onclick = () => {
   try { localStorage.setItem('raim-ar-lite', LITE ? '0' : '1'); } catch (e) { /* 무시 */ }
   location.replace(location.pathname);

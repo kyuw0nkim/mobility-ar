@@ -149,10 +149,11 @@ function makeHandler(getRedis = upstash, {
       return ok === true ? null : send(ok === 'locked' ? 429 : 403, { error: ok === 'locked' ? 'locked' : 'token' });
     };
     // 보관함에 차 하나 넣는 명령 (상한에 닿으면 ok: false, full: true → 퍼레이드에만)
-    const archiveCmds = async (id, meta, { ext, int, name, sid }) => {
+    // staff: 태블릿에서 '직원 시험'을 켠 동안 찍은 차 (보관은 그대로, 내려받은 표의 staff 칸이 1)
+    const archiveCmds = async (id, meta, { ext, int, name, sid, staff }) => {
       const [n] = await redis([['LLEN', 'rarch:list']]);
       if (n >= maxCars()) return { ok: false, full: true, cmds: [] };
-      const cmds = [['SET', `rarch:${id}`, JSON.stringify({ ...meta, ...(sid ? { sid } : {}) })]];
+      const cmds = [['SET', `rarch:${id}`, JSON.stringify({ ...meta, ...(sid ? { sid } : {}), ...(staff ? { staff: true } : {}) })]];
       if (ext) cmds.push(['SET', `rarch:${id}:ext`, ext]);
       if (int) cmds.push(['SET', `rarch:${id}:int`, int]);
       if (name) cmds.push(['SET', `rarch:${id}:name`, name]);
@@ -254,7 +255,7 @@ function makeHandler(getRedis = upstash, {
           const rid = typeof body.rid === 'string' && ID_RE.test(body.rid) ? body.rid : null; // 미리보기 때 이미 보관한 그 차
           const [old] = rid ? await redis([['GET', `rarch:${rid}`]]) : [null];
           if (old) { cmds.push(['SET', `rarch:${rid}`, JSON.stringify({ ...JSON.parse(old), car: id })]); archived = true; }
-          else { const r = await archiveCmds(id, { ...meta, car: id }, { ext, int, name, sid }); cmds.push(...r.cmds); archived = r.ok; full = r.full; }
+          else { const r = await archiveCmds(id, { ...meta, car: id }, { ext, int, name, sid, staff: body.staff === true }); cmds.push(...r.cmds); archived = r.ok; full = r.full; }
         }
         await redis(cmds);
         return send(200, { id, keepDays: KEEP_DAYS, ...(archived ? { archived: true } : {}), ...(full ? { archiveFull: true } : {}) });
@@ -274,7 +275,7 @@ function makeHandler(getRedis = upstash, {
         const [, n] = await redis([['SET', rk, '0', 'EX', 60, 'NX'], ['INCR', rk]]);
         if (n > LOG_PER_MIN) return send(429, { error: 'too-fast' });
         const rid = makeId();
-        const r = await archiveCmds(rid, { id: rid, vehicle, t: Date.now(), ext: !!ext, int: !!int, ...(name ? { name: true } : {}) }, { ext, int, name, sid });
+        const r = await archiveCmds(rid, { id: rid, vehicle, t: Date.now(), ext: !!ext, int: !!int, ...(name ? { name: true } : {}) }, { ext, int, name, sid, staff: body.staff === true });
         if (!r.ok) return send(200, { ok: false, ...(r.full ? { full: true } : {}) });
         await redis(r.cmds);
         return send(200, { ok: true, rid });
