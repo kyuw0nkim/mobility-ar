@@ -7,6 +7,7 @@ export function carSnapshot(painted, { w = 900, h = 640, ang = -2.2, dist = 25 }
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.localClippingEnabled = true; // 몸체 위·아래 나누기: 없으면 창문 뒤로 아래쪽 몸체가 겹쳐 안쪽이 안 비침
   try {
     const scene = new THREE.Scene();
     scene.add(new THREE.HemisphereLight(0xffffff, 0x667788, 1.8));
