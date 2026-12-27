@@ -580,7 +580,7 @@ function guardFrames(s) {
 window.addEventListener('error', (e) => { if (session) reportError('스크립트', e.error || e.message); });
 window.addEventListener('unhandledrejection', (e) => { if (session) reportError('비동기', e.reason); });
 function onEnd() {
-  $('arIntro').hidden = true;
+  setIntroStep(null); intro.next = [];
   renderer.setAnimationLoop(null);
   if (reader) reader.cancel();
   gen++; inflight = null;
@@ -1054,7 +1054,7 @@ function updateHud(t) {
   setClass('cardJudge', 'hot', !!onPath);
   setClass('cardControl', 'hot', controller.state === 'brake');
   setClass('cardControl', 'stop', controller.state === 'stop');
-  if (fuser.ready && !$('arIntro').hidden) $('arIntro').hidden = true; // 내 차가 나타나면 처음 안내는 닫음
+  tickIntro(now);
   if (now < flashUntil) return;
   let msg, ok = false;
   if (!gate.on) {
@@ -1099,17 +1099,63 @@ function updateHud(t) {
 // 관람객: [시작하기] → 도안 스캔 → 미리보기 → [이 차로 달리기]. (시험은 window.__raimSkipScan이면 바로 AR)
 carFlow = createCarFlow({ getAR: () => AR, onRun: () => runFromPreview(), onBack: (why) => visit.end(why || 'back') });
 
-// AR 처음 안내 (관람객만): 화면 아래 작은 안내 문구는 잘 안 읽혀서, 처음에 팝업으로 크게 한 번 보여 줌
-function showArIntro() {
-  if (gate.on) return;
-  const two = mapPairable();
-  tx('arIntroTitle', two ? '검은 네모 표식 2개를 함께 비춰 주세요' : '검은 네모 표식을 비춰 주세요');
-  tx('arIntroSub', two ? '도로 가장자리에 붙은 검은 네모 표식 2개가<br>화면에 같이 들어오게 담아요. 알아보면 내 차가 나타나요.'
-    : '도로 가장자리에 붙은 검은 네모 표식을<br>화면에 담아요. 알아보면 내 차가 나타나요.', null, true);
-  document.querySelector('.ar-intro-pic').classList.toggle('one', !two);
-  $('arIntro').hidden = false;
+// AR 처음 안내 (관람객만): 화면 아래 작은 안내 문구는 잘 안 읽혀서, 팝업으로 크게 하나씩 차례로 보여 줌
+//  1 markers: 표식 2개를 비춰 주세요 (AR에 들어오자마자. [알겠어요]를 누르거나 위치가 맞으면 닫힘)
+//  → 표식을 알아봐 내 차가 나타나면(조금 보여 준 뒤)
+//  2 drive:   내 PBV가 도로를 달리고 있어요 ([다음] → 3)
+//  3 peek:    PBV에 다가가면 지붕이 열려요 ([알겠어요]를 누르거나 실제로 지붕이 열리면 닫힘)
+// 2·3은 차가 보이도록 화면을 어둡게 하지 않고 위쪽에 띄움. 차 이름은 규원 님 결정으로 어느 차든 'PBV' (2026-12-27)
+const INTRO_STEPS = ['markers', 'drive', 'peek'];
+const INTRO_CAR_DELAY = 1500; // 차가 나타나고 이만큼(ms) 보여 준 뒤 2번째 안내
+const intro = { step: null, next: [], carSince: null };
+function setIntroStep(step) {
+  intro.step = step;
+  const el = $('arIntro');
+  if (!step) { el.hidden = true; return; }
+  el.dataset.step = step;
+  el.classList.toggle('step-car', step !== 'markers');
+  el.querySelectorAll('.ar-intro-steps b').forEach((b, i) => b.classList.toggle('on', i <= INTRO_STEPS.indexOf(step)));
+  if (step === 'markers') {
+    const two = mapPairable();
+    tx('arIntroTitle', two ? '검은 네모 표식 2개를 함께 비춰 주세요' : '검은 네모 표식을 비춰 주세요');
+    tx('arIntroSub', two ? '도로 가장자리에 붙은 검은 네모 표식 2개가<br>화면에 같이 들어오게 담아요. 알아보면 내 차가 나타나요.'
+      : '도로 가장자리에 붙은 검은 네모 표식을<br>화면에 담아요. 알아보면 내 차가 나타나요.', null, true);
+    el.querySelector('.ar-intro-pic').classList.toggle('one', !two);
+    tx('btnArIntro', '알겠어요');
+  } else if (step === 'drive') {
+    tx('arIntroTitle', '내 PBV가 도로를 달리고 있어요');
+    tx('arIntroSub', '도로에 태블릿을 비춰보며 내 PBV를 찾아봐요');
+    tx('btnArIntro', '다음');
+  } else {
+    tx('arIntroTitle', 'PBV에 다가가면 지붕이 열려요');
+    tx('arIntroSub', '도로를 달리는 PBV를 따라가보세요.<br>내 PBV의 실내는 어떨까요?', null, true);
+    tx('btnArIntro', '알겠어요');
+  }
+  el.hidden = false;
 }
-$('btnArIntro').onclick = () => { visit.ev('introOk'); $('arIntro').hidden = true; };
+function showArIntro() {
+  intro.next = []; intro.carSince = null;
+  if (gate.on) { setIntroStep(null); return; }
+  intro.next = ['drive', 'peek'];
+  setIntroStep('markers');
+}
+// 상태 문구를 고칠 때마다(0.2~0.3초): 차례 넘기기
+function tickIntro(now) {
+  if (gate.on) { if (intro.step) setIntroStep(null); intro.next = []; return; }
+  if (intro.step === 'markers' && fuser.ready) setIntroStep(null); // 표식을 알아봐 내 차가 나타나면 첫 안내는 닫음
+  if (intro.step === 'peek' && peek > 0.6) { visit.ev('introPeekDone'); setIntroStep(null); intro.next = []; return; }
+  const carShown = fuser.ready && carObj.visible && diorama.visible;
+  intro.carSince = carShown ? intro.carSince ?? now : null;
+  // 2번째(달리고 있어요)는 표식을 알아본 뒤에만
+  if (!intro.step && intro.next[0] === 'drive' && intro.carSince !== null && now - intro.carSince >= INTRO_CAR_DELAY) setIntroStep(intro.next.shift());
+}
+$('btnArIntro').onclick = () => {
+  const was = intro.step;
+  visit.ev({ markers: 'introOk', drive: 'introDriveOk', peek: 'introPeekOk' }[was] || 'introOk');
+  // [다음]: 바로 3번째 안내
+  if (was === 'drive' && intro.next[0] === 'peek') setIntroStep(intro.next.shift());
+  else setIntroStep(null);
+};
 
 // 달리기 전 가로로 돌리기: 안드로이드 Chrome은 AR 세션이 열리는 순간의 방향으로 화면을 잠그고 끝날 때까지 안 풂.
 // 도안은 세로로 찍는 게 편하고 달리는 건 가로가 보기 좋아서, 세로면 AR을 켜기 전에 돌려 달라고 한 번 묻는다.

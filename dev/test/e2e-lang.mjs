@@ -76,6 +76,13 @@ try {
   await tab.screenshot({ path: shot('5-ar-intro-en') });
   await tab.waitForFunction(() => window.__raimAR.state.ready, null, { timeout: 20000 }).catch(() => {});
   await wait(2500);
+  // 인식되어 차가 나타난 뒤 안내 2개(달리고 있어요 → 지붕이 열려요)도 영어, 하나씩 눌러서 닫음
+  for (const want of ['Your PBV is driving on the road', 'Get close to the PBV and its roof opens']) {
+    const step = await tab.evaluate(() => !document.getElementById('arIntro').hidden && document.getElementById('arIntroTitle').innerText);
+    ok(step === want, `AR 차례 안내 영어 ("${step}")`);
+    if (step) await tab.click('#btnArIntro');
+    await wait(300);
+  }
   const status = await text('#status');
   ok(!hangul(status) && status !== '-', `AR 안내 문구 영어 ("${status}")`);
   ok(!hangul(await text('#ui .corner')), 'AR 버튼 영어 (위치 다시 맞추기·끝내기)');

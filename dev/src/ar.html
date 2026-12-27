@@ -153,6 +153,16 @@
   .ar-intro-pic { display: flex; gap: 46px; padding: 16px 26px; border: 3px dashed var(--c-646); border-radius: 14px; }
   .ar-intro-pic i { width: 46px; height: 46px; background: #111; outline: 6px solid #fff; box-shadow: 0 0 0 7px rgba(0,0,0,.15); }
   .ar-intro-pic.one i + i { display: none; }
+  /* 차가 나타난 뒤 안내(2·3번째): 차가 보이게 화면을 어둡게 하지 않고 위쪽에 띄움 */
+  .ar-intro.step-car { background: none; place-items: start center; pointer-events: none; }
+  .ar-intro.step-car .ar-intro-card { pointer-events: auto; padding: 20px 26px 18px; gap: 12px; }
+  .ar-intro.step-car h2 { line-height: 1.5; }
+  .ar-intro:not([data-step="markers"]) .ar-intro-pic, .ar-intro-card p:empty { display: none; }
+  /* 안내 팝업이 떠 있는 동안 아래 작은 안내 문구는 숨김 (같은 말이 겹쳐 보임) */
+  #ui:has(#arIntro:not([hidden])) #status { visibility: hidden; }
+  .ar-intro-steps { display: flex; gap: 8px; }
+  .ar-intro-steps b { width: 10px; height: 10px; border-radius: 50%; background: var(--c-646); opacity: .35; }
+  .ar-intro-steps b.on { opacity: 1; background: var(--c-301); }
   /* 달리기 전 가로로 돌리기: AR이 켜지면 크롬이 그때 방향으로 화면을 잠가서, 세로면 먼저 돌려 달라고 함 */
   .rotate-card { padding: 30px 32px 26px; width: min(440px, 92vw); text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px; }
   .rotate-card h2 { font-size: 1.6rem; }
@@ -388,13 +398,14 @@
   <canvas id="dbg" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></canvas>
   <div id="aim" hidden><i></i></div>
   <div id="status" class="guide glass solid">-</div>
-  <!-- AR에 들어오면 처음 한 번: 표식 2개를 같이 비추라는 안내 (내 차가 나타나거나 [알겠어요]를 누르면 닫힘) -->
-  <div id="arIntro" class="ar-intro" hidden data-noselect>
+  <!-- AR에 들어오면 처음: 표식 2개를 같이 비추라는 안내 → (인식되면) 내 PBV가 달리고 있어요 → 다가가면 지붕이 열려요 (ar-app.js setIntroStep) -->
+  <div id="arIntro" class="ar-intro" hidden data-noselect data-step="markers">
     <div class="ar-intro-card glass solid" role="dialog" aria-labelledby="arIntroTitle">
+      <div class="ar-intro-steps" aria-hidden="true"><b class="on"></b><b></b><b></b></div>
       <div class="ar-intro-pic" aria-hidden="true"><i></i><i></i></div>
       <h2 id="arIntroTitle">검은 네모 표식 2개를 함께 비춰 주세요</h2>
       <p id="arIntroSub">도로 가장자리에 붙은 검은 네모 표식 2개가<br>화면에 같이 들어오게 담아요. 알아보면 내 차가 나타나요.</p>
-      <button class="btn primary xl" id="btnArIntro" data-en="Got it">알겠어요</button>
+      <button class="btn primary xl" id="btnArIntro">알겠어요</button>
     </div>
   </div>
   <div class="corner-left admin-only"><span class="admin-badge">관리자 모드</span><span class="debug-line" id="debug"></span></div>

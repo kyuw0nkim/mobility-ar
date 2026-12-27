@@ -143,6 +143,12 @@ const EN = {
   // AR 안내
   '검은 네모 표식 2개를 함께 비춰 주세요': 'Point the camera at 2 black square markers together',
   '검은 네모 표식을 비춰 주세요': 'Point the camera at a black square marker',
+  '알겠어요': 'Got it',
+  '다음': 'Next',
+  '내 PBV가 도로를 달리고 있어요': 'Your PBV is driving on the road',
+  'PBV에 다가가면 지붕이 열려요': 'Get close to the PBV and its roof opens',
+  '도로에 태블릿을 비춰보며 내 PBV를 찾아봐요': 'Point the tablet at the road and find your PBV',
+  '도로를 달리는 PBV를 따라가보세요.<br>내 PBV의 실내는 어떨까요?': 'Follow the PBV as it drives along the road.<br>What does the inside of your PBV look like?',
   '도로 가장자리에 붙은 검은 네모 표식 2개가<br>화면에 같이 들어오게 담아요. 알아보면 내 차가 나타나요.': 'Get 2 of the black square markers along the road edge<br>on the screen together. Then your car appears.',
   '도로 가장자리에 붙은 검은 네모 표식을<br>화면에 담아요. 알아보면 내 차가 나타나요.': 'Point the camera at a black square marker<br>along the road edge. Then your car appears.',
   '태블릿을 조금 더 천천히 움직여 주세요': 'Please move the tablet a little more slowly',
