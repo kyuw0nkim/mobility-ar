@@ -105,6 +105,12 @@ try {
   await tab2.addInitScript(`window.__raimSkipScan = false;\n${mock}`);
   await tab2.goto(`${BASE}/index.html?lite=0`);
   await tab2.evaluate((s) => localStorage.setItem('raim.research.visit', JSON.stringify(s)), stashed);
+  await tab2.route('**/api/show?a=log', (r) => r.abort()); // 먼저 보내기가 실패하면 → 지우지 않고 남겨 둠
+  await tab2.reload();
+  await tab2.waitForFunction(() => !document.getElementById('btnStart').disabled, null, { timeout: 8000 });
+  await wait(800);
+  ok((await rlist('visit')).length === 4 && !!(await tab2.evaluate(() => localStorage.getItem('raim.research.visit'))), '다시 보내기가 실패하면 기기에 남긴 관람을 지우지 않음');
+  await tab2.unroute('**/api/show?a=log');
   await tab2.reload();
   await tab2.waitForFunction(() => !document.getElementById('btnStart').disabled, null, { timeout: 8000 });
   await wait(800);
