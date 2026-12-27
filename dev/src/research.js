@@ -5,7 +5,10 @@ const API = 'api/show';
 const state = { on: false };
 
 // 서버가 목록·차 정보에 research: true를 주면 켬 (show-client.js가 부름)
-export function setResearch(on) { state.on = !!on; }
+export function setResearch(on) {
+  state.on = !!on;
+  if (state.on && !state.pendingSent) { state.pendingSent = true; sendPending(); } // 지난번에 못 끝낸 관람 (아래 checkpoint)
+}
 export function researchOn() { return state.on; }
 
 export function randomId(n = 10) {
@@ -43,7 +46,7 @@ export class Visit {
     this.t0 = performance.now();
     this.onceSet = new Set();
     this.lastPose = -1;
-    this.v = { k: 'visit', sid: randomId(), dev: this.dev, at: Date.now(), how, ...extra, ev: [], n: {}, sec: {}, pose: [] };
+    this.v = { k: 'visit', sid: randomId(), dev: this.dev, at: Date.now(), how, ...extra, ev: [], n: {}, sec: {}, pose: [], part: 0 };
   }
   t() { return r1((performance.now() - this.t0) / 1000); }
   ev(name, data) {
@@ -65,15 +68,46 @@ export class Visit {
     this.lastPose = t;
     v.pose.push([t, ...row.map((x) => (x === null || !isFinite(x) ? null : Math.round(x)))]);
   }
+  // 관람 중간 저장: 화면이 꺼지거나 다른 앱으로 가면(visibilitychange hidden) 그때까지를 'hidden'으로 끝난 것처럼 한 번 보내 둠.
+  // 그대로 태블릿이 잠들어 탭이 닫히면(밤새 꺼 둠 등) pagehide도 안 오고 기록이 통째로 사라졌음(2026-12-27, 하루 마지막 관람 4번).
+  // 관람이 이어지면 나중에 보낸 줄(part가 더 큼)이 이 줄을 대신함 (research-table.js가 sid마다 part가 가장 큰 줄만 씀).
+  // 보내지 못했을 때를 위해 기기에도 남겨 두고, 다음에 앱을 열면 보냄(sendPending).
+  checkpoint() {
+    const v = this.v;
+    if (!v) return;
+    v.part = (v.part || 0) + 1;
+    const snap = this.snapshot(v, 'hidden');
+    stash(snap);
+    postLog(snap);
+  }
+  snapshot(v, reason) {
+    const t = this.t();
+    const sec = Object.fromEntries(Object.entries(v.sec).map(([k, x]) => [k, r1(x)]));
+    return { ...v, ev: [...v.ev, ['end', t, reason]], n: { ...v.n }, sec, pose: v.pose.slice(), dur: t };
+  }
   end(reason, { beacon = false } = {}) {
     const v = this.v;
     if (!v) return;
     this.ev('end', reason);
     v.dur = this.t();
+    v.part = (v.part || 0) + 1;
     for (const k of Object.keys(v.sec)) v.sec[k] = r1(v.sec[k]);
     this.v = null;
+    unstash();
     postLog(v, { beacon });
   }
+}
+
+// 기기에 남겨 둔 중간 저장 (한 관람만, 끝나면 지움)
+const PENDING = 'raim.research.visit';
+function stash(snap) { try { localStorage.setItem(PENDING, JSON.stringify(snap)); } catch (e) { /* 저장 공간 없음: 보낸 것만 */ } }
+function unstash() { try { localStorage.removeItem(PENDING); } catch (e) { /* 없음 */ } }
+// 앱을 다시 열었을 때: 지난번에 끝나지 못한 관람이 남아 있으면 보내고 지움 (연구 기록이 켜져 있을 때만 부름)
+export function sendPending() {
+  let snap = null;
+  try { snap = JSON.parse(localStorage.getItem(PENDING) || 'null'); } catch (e) { snap = null; }
+  unstash();
+  if (snap && snap.k === 'visit' && snap.sid) postLog(snap);
 }
 
 // 태블릿 앱이 함께 쓰는 하나 (ar-app.js가 dev를 채움, car-flow.js도 기록)

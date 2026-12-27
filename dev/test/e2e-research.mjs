@@ -91,6 +91,33 @@ try {
   visits = await rlist('visit'); cars = await rlist('cars');
   const vc = visits[2];
   ok(visits.length === 3 && cars.length === 3 && vc && !vc.car && cars.some((c) => !c.car && c.sid === vc.sid && c.ext), '자랑하기 안 한 관람: 찍은 차도 보관함에 (퍼레이드 번호 없음)');
+  // 네 번째: 관람 중에 화면이 꺼짐(hidden) → 그때까지를 한 줄 보내고 기기에도 남김. 그대로 탭이 죽어도 다음에 앱을 열면 남긴 걸 보냄.
+  // 다시 켜져서 관람을 끝내면 더 큰 part로 한 줄 더 → 표에는 sid마다 마지막 줄만 (예전엔 하루 마지막 관람이 통째로 사라졌음)
+  const vis = (h) => tab.evaluate((h) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (h ? 'hidden' : 'visible') }); document.dispatchEvent(new Event('visibilitychange')); }, h);
+  await tab.click('#btnStart');
+  await tab.waitForFunction(() => !document.getElementById('scan').hidden, null, { timeout: 5000 });
+  await vis(true); await wait(600);
+  visits = await rlist('visit');
+  const vh = visits[3];
+  const stashed = await tab.evaluate(() => JSON.parse(localStorage.getItem('raim.research.visit') || 'null'));
+  ok(visits.length === 4 && vh && vh.part === 1 && vh.ev.some((e) => e[0] === 'end' && e[2] === 'hidden') && stashed && stashed.sid === vh.sid, `화면이 꺼지면 중간 저장 (part ${vh && vh.part}, 끝 hidden, 기기에도 남김)`);
+  const tab2 = await browser.newPage({ viewport: { width: 1280, height: 800 } }); // 새 창은 저장소가 따로라 남긴 것을 옮겨 줌 // 같은 기기에서 앱을 다시 연 것처럼 (탭이 죽은 뒤)
+  await tab2.addInitScript(`window.__raimSkipScan = false;\n${mock}`);
+  await tab2.goto(`${BASE}/index.html?lite=0`);
+  await tab2.evaluate((s) => localStorage.setItem('raim.research.visit', JSON.stringify(s)), stashed);
+  await tab2.reload();
+  await tab2.waitForFunction(() => !document.getElementById('btnStart').disabled, null, { timeout: 8000 });
+  await wait(800);
+  visits = await rlist('visit');
+  ok(visits.length === 5 && visits[4].sid === vh.sid && !(await tab2.evaluate(() => localStorage.getItem('raim.research.visit'))), '다음에 앱을 열면 남겨 둔 관람을 보내고 지움');
+  await tab2.close();
+  await vis(false);
+  await tab.click('#scanBack');
+  await wait(800);
+  visits = await rlist('visit');
+  const { lastVisits } = await import('../src/research-table.js');
+  const mine = lastVisits(visits).filter((v) => v.sid === vh.sid);
+  ok(visits.length === 6 && mine.length === 1 && mine[0].part === 2 && mine[0].ev.filter((e) => e[0] === 'end').pop()[2] !== 'hidden', `다시 켜져 끝내면 마지막 줄 (part ${mine[0] && mine[0].part}, 끝 ${mine[0] && mine[0].ev.filter((e) => e[0] === 'end').pop()[2]}), 표에는 그 한 줄만`);
   ok(tabErr.length === 0, `태블릿 오류 없음 ${JSON.stringify(tabErr)}`);
 
   const home = await browser.newPage({ viewport: { width: 390, height: 844 } });

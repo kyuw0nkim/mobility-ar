@@ -213,6 +213,8 @@ $('btnBragHome').onclick = () => closeBrag('skip');
 $('btnBragDone').onclick = () => closeBrag('done');
 // 관람 중에 페이지가 닫히면 그때까지의 기록이라도 보냄
 window.addEventListener('pagehide', () => visit.end('pagehide', { beacon: true }));
+// 화면이 꺼지거나 다른 앱으로 가면 그때까지를 보내 둠 (그대로 탭이 닫히면 pagehide가 안 와서 하루 마지막 관람이 사라졌음)
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') visit.checkpoint(); });
 $('brag').addEventListener('pointerdown', () => { if (brag) bragTimer(brag.id ? BRAG_DONE_MS : BRAG_IDLE_MS); });
 
 const markerVis = new Map();

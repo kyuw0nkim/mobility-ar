@@ -57,9 +57,22 @@ export function mergeLines(oldLines, fresh) {
   return { lines: [...oldLines, ...add], added: add.length };
 }
 
+// 관람: 화면이 꺼질 때 중간 저장한 줄(end 'hidden')과 끝난 뒤 보낸 줄이 같은 sid로 옴 → sid마다 part가 가장 큰 줄만
+// (part가 같으면 나중에 받은 줄. part 없는 예전 줄은 sid마다 한 줄뿐이라 그대로)
+export function lastVisits(lines) {
+  const by = new Map();
+  for (const v of lines) {
+    const k = v.sid || Symbol();
+    const p = by.get(k);
+    if (!p || (v.part || 0) > (p.part || 0) || ((v.part || 0) === (p.part || 0) && (v.ts || 0) >= (p.ts || 0))) by.set(k, v);
+  }
+  return [...by.values()];
+}
+
 // 합친 원자료(merged: { visit, home, show, cars } 객체 배열) → { 'visits.csv': 글, … }
 export function buildTables(merged, diorama, centerArg) {
-  const { visit: visits, home: homeParts, show } = merged;
+  const { home: homeParts, show } = merged;
+  const visits = lastVisits(merged.visit);
   // 보관한 차: 자랑하기를 하면 같은 id 줄에 퍼레이드 번호(car)가 덧붙어 다시 옴 → id마다 마지막 줄만
   const cars = [...new Map(merged.cars.map((c) => [c.id, c])).values()];
   // 집에서 보기: 다른 앱에 다녀오면 같은 hid로 여러 번 옴 → hid마다 마지막 part만 (hid 없는 줄은 그대로)
