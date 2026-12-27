@@ -613,12 +613,19 @@ export async function paintCar(vehicle, pages = {}) {
   const blankExt = pages.ext ? await loadBlank(vehicle, 'ext') : null;
   const extK = pages.ext ? copyCanvas(extSrc) : null; // 바퀴 맞추기용 원본 (같은 크기)
   const extMat = matCanvas(), em = extMat.getContext('2d');
+  const outside = []; // 옆면마다 [번지기 전 그림, 자리, 실루엣]: '찍은 도안'의 차 바깥을 되돌릴 때 씀
   for (const s of t.ext.sides) {
     const sil = silPath(s.silhouette);
     if (extK) alignSide(ec, extK, s);
     for (const h of s.hint) eraseHint(ec, h);
     if (blankExt) fillGaps(ec, blankExt, s.bbox, sil);
-    if (pages.ext) bleedEdges(ec, s.bbox, sil, blankExt);
+    if (pages.ext) {
+      const [bx0, by0, bx1, by1] = px(s.bbox, EDGE_OUT + 1);
+      const keep = makeCanvas(bx1 - bx0, by1 - by0);
+      keep.getContext('2d').drawImage(ext, -bx0, -by0);
+      outside.push([keep, bx0, by0, sil]);
+      bleedEdges(ec, s.bbox, sil, blankExt);
+    }
     ec.save(); ec.clip(sil);
     ec.fillStyle = roof;
     for (const r of s.roof) ec.fillRect(r[0] * K, r[1] * K, (r[2] - r[0]) * K, (r[3] - r[1]) * K);
@@ -646,6 +653,12 @@ export async function paintCar(vehicle, pages = {}) {
     }
   }
   const extSheet = copyCanvas(ext); // 화면에 '찍은 도안'으로 보여 줄 것 (아래 3D용 색 띠가 없는 것)
+  // 차 바깥으로 번지게 한 색(bleedEdges)은 3D에만 필요함: 도안 그림에서는 차 둘레 띠로 보이므로 찍은 그대로 되돌림
+  const sc = extSheet.getContext('2d');
+  for (const [keep, bx0, by0, sil] of outside) {
+    const out = new Path2D(); out.rect(bx0, by0, keep.width, keep.height); out.addPath(sil);
+    sc.save(); sc.clip(out, 'evenodd'); sc.drawImage(keep, bx0, by0); sc.restore();
+  }
   const bodyColor = paintTopStrips(ec, em, t, roof);
   ec.fillStyle = roof;
   ec.fillRect(ROOF_PATCH[0] * K, ROOF_PATCH[1] * K, (ROOF_PATCH[2] - ROOF_PATCH[0]) * K, (ROOF_PATCH[3] - ROOF_PATCH[1]) * K);
