@@ -1,7 +1,9 @@
 """연구용 기록 그림: research-export.mjs가 만든 폴더를 읽어 figures/ 에 PNG를 만든다.
 
   pip install matplotlib numpy pandas
-  python3 tools/research-plots.py research-data [--min-dur 10]
+  python3 tools/research-plots.py research-data [--min-dur 10] [--with-staff]
+
+직원 기록(visits.csv의 staff 칸이 1)은 빼고 그려요. 넣으려면 --with-staff.
 
 만드는 그림 (모두 디오라마를 위에서 본 도로 좌표 cm, 바탕: 경로·마커·건물):
   1_position_heatmap.png  태블릿이 있던 자리 (10cm 칸, 관람마다 합이 1이 되게 맞춰 긴 관람이 독차지하지 않게)
@@ -102,6 +104,11 @@ def main():
     plt.rcParams["axes.unicode_minus"] = False
     v, p, s, d = load(folder)
     v = v[v["dur_s"].fillna(0) >= min_dur]  # 10초 미만 관람은 뺌
+    if "staff" in v.columns and "--with-staff" not in sys.argv:
+        n_staff = int((v["staff"] == 1).sum())
+        v = v[v["staff"] != 1]  # 직원 기록은 뺌 (태블릿 '직원 시험' + staff.txt)
+        if n_staff:
+            print(f"직원 기록 {n_staff}번은 뺐어요 (--with-staff로 넣음)")
     keep = set(v["sid"])
     p = p[p["sid"].isin(keep)]
     s = s[s["sid"].isin(keep)]

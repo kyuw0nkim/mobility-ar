@@ -118,6 +118,32 @@ try {
   const { lastVisits } = await import('../src/research-table.js');
   const mine = lastVisits(visits).filter((v) => v.sid === vh.sid);
   ok(visits.length === 6 && mine.length === 1 && mine[0].part === 2 && mine[0].ev.filter((e) => e[0] === 'end').pop()[2] !== 'hidden', `다시 켜져 끝내면 마지막 줄 (part ${mine[0] && mine[0].part}, 끝 ${mine[0] && mine[0].ev.filter((e) => e[0] === 'end').pop()[2]}), 표에는 그 한 줄만`);
+  // 다섯 번째: 관리자 화면에서 [직원 시험]을 켬 → 처음 화면에 '직원 시험 중', 관람·찍은 차에 staff 표시. 목록(staff.txt)에 적은 번호도 표에서 staff 1
+  await tab.evaluate(() => localStorage.setItem('raim.staffTest', String(Date.now() + 3600e3)));
+  await tab.reload();
+  await tab.waitForFunction(() => !document.getElementById('btnStart').disabled, null, { timeout: 8000 });
+  await wait(800);
+  ok(await tab.evaluate(() => !document.getElementById('staffTag').hidden), "직원 시험을 켜면 처음 화면에 '직원 시험 중'");
+  await tab.click('#btnStart');
+  await tab.waitForFunction(() => !document.getElementById('scan').hidden, null, { timeout: 5000 });
+  await decorate(tab, 'taxi', '#8338ec');
+  await tab.evaluate(async () => { await window.__raimAR.carFlow().testPages('taxi', window.__testPages); });
+  await tab.waitForFunction(() => !document.getElementById('preview').hidden, null, { timeout: 8000 });
+  await wait(1500);
+  await tab.click('#previewBack');
+  await wait(800);
+  visits = await rlist('visit'); cars = await rlist('cars');
+  const vs = visits[visits.length - 1], cs = cars.find((c) => c.sid === vs.sid);
+  ok(vs.staff === true && cs && cs.staff === true && !visits[0].staff && !cars[0].staff, '직원 시험 중 관람·찍은 차에만 staff 표시');
+  {
+    const { buildTables } = await import('../src/research-table.js');
+    const { files, counts } = buildTables({ visit: visits, home: [], show: [], cars }, null, [0, 0], [cars[1].car]); // 두 번째 관람의 QR 차 번호를 목록에
+    const col = (csvText, name) => { const [h, ...rows] = csvText.replace('\ufeff', '').trim().split('\n'); const i = h.split(',').indexOf(name); return rows.map((r) => r.split(',')[i]); };
+    const vsid = col(files['visits.csv'], 'sid'), vst = col(files['visits.csv'], 'staff');
+    const staffSids = vsid.filter((_, i) => vst[i] === '1');
+    ok(counts.staffVisits === 2 && counts.staffCars === 2 && staffSids.includes(vs.sid) && staffSids.includes(cars[1].sid), `표: 직원 시험 관람 + 목록에 적은 차의 관람이 staff 1 (관람 ${counts.staffVisits}, 차 ${counts.staffCars})`);
+  }
+  await tab.evaluate(() => localStorage.removeItem('raim.staffTest'));
   ok(tabErr.length === 0, `태블릿 오류 없음 ${JSON.stringify(tabErr)}`);
 
   const home = await browser.newPage({ viewport: { width: 390, height: 844 } });

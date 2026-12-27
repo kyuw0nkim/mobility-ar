@@ -239,6 +239,7 @@
     <span></span>
     <div class="topbar-right">
       <div class="lang-switch glass solid" role="group" aria-label="언어 / Language"><button type="button" data-set-lang="ko" aria-pressed="true" lang="ko" title="한국어">KOR</button><button type="button" data-set-lang="en" aria-pressed="false" lang="en" title="English">ENG</button></div>
+      <span class="staff-tag" id="staffTag" hidden title="관리자 화면에서 끌 수 있어요">직원 시험 중</span>
       <span class="version-tag" id="versionTag"></span>
       <span class="admin-badge admin-only">관리자 모드</span>
       <button class="btn ghost round" id="btnGear" aria-label="직원용 설정" title="직원용 설정"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1.03z"/></svg></button>
@@ -274,6 +275,7 @@
       <div class="row">
         <button class="btn secondary small" id="btnExport">전시 설정 내보내기</button>
         <button class="btn ghost small" id="btnShared">전시 설정 다시 불러오기</button>
+        <button class="btn ghost small" id="btnStaff" title="켜 두면 관람 모드로 한 시험 관람·찍은 도안에 '직원' 표시가 남아 연구 분석에서 뺄 수 있어요 (오늘 자정까지)">직원 시험 끔</button>
         <button class="btn ghost small" id="btnLite" title="보급형 태블릿용: 해상도와 인식 횟수를 줄이고 가림 처리를 꺼요">가벼운 모드</button>
         <a class="btn ghost small" href="marker.html">마커 버전 열기</a>
         <a class="btn ghost small" href="RAIM-AR-차도안.pdf" download>차 도안 PDF</a>

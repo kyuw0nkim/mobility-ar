@@ -57,6 +57,21 @@ export function mergeLines(oldLines, fresh) {
   return { lines: [...oldLines, ...add], added: add.length };
 }
 
+// 직원 기록 목록 staff.txt: 한 줄에 번호 하나 (보관 번호·QR 차 번호·관람 sid 아무거나), # 뒤는 메모
+// (research.html의 '직원 기록 표시'나 손으로 적음. ZIP·research-data/ 폴더 맨 위에 둠)
+export function parseStaff(text) {
+  return [...new Set(String(text || '').split('\n').map((l) => l.replace(/#.*/, '').trim().split(/[\s,]+/)[0]).filter((x) => /^[a-z0-9]{6,20}$/.test(x)))];
+}
+// 직원 기록인 관람 sid·보관 차 id: 태블릿에서 '직원 시험'을 켠 동안 남은 것(staff: true) + 목록에 적은 번호.
+// 차 번호를 적으면 그 차를 찍은 관람도, 관람 sid를 적으면 그 관람에서 찍은 차도 직원 기록
+export function staffSets(visits, cars, list = []) {
+  const ids = new Set(list), sids = new Set(), carIds = new Set();
+  for (const v of visits) if (v.staff === true || ids.has(v.sid) || (v.car && ids.has(v.car))) sids.add(v.sid);
+  for (const c of cars) if (c.staff === true || ids.has(c.id) || (c.car && ids.has(c.car)) || (c.sid && ids.has(c.sid))) { carIds.add(c.id); if (c.sid) sids.add(c.sid); }
+  for (const c of cars) if (c.sid && sids.has(c.sid)) carIds.add(c.id);
+  return { sids, carIds };
+}
+
 // 관람: 화면이 꺼질 때 중간 저장한 줄(end 'hidden')과 끝난 뒤 보낸 줄이 같은 sid로 옴 → sid마다 part가 가장 큰 줄만
 // (part가 같으면 나중에 받은 줄. part 없는 예전 줄은 sid마다 한 줄뿐이라 그대로)
 export function lastVisits(lines) {
@@ -70,7 +85,7 @@ export function lastVisits(lines) {
 }
 
 // 합친 원자료(merged: { visit, home, show, cars } 객체 배열) → { 'visits.csv': 글, … }
-export function buildTables(merged, diorama, centerArg) {
+export function buildTables(merged, diorama, centerArg, staffList = []) {
   const { home: homeParts, show } = merged;
   const visits = lastVisits(merged.visit);
   // 보관한 차: 자랑하기를 하면 같은 id 줄에 퍼레이드 번호(car)가 덧붙어 다시 옴 → id마다 마지막 줄만
@@ -80,6 +95,7 @@ export function buildTables(merged, diorama, centerArg) {
   for (const h of homeParts) { const k = h.hid || Symbol(); const p = lastPart.get(k); if (!p || (h.part || 0) >= (p.part || 0)) lastPart.set(k, h); }
   const home = [...lastPart.values()];
   const center = centerArg || dioramaCenter(diorama, visits);
+  const staff = staffSets(visits, cars, staffList);
   const files = {};
   const homeBy = new Map();
   for (const h of home) if (h.car) { if (!homeBy.has(h.car)) homeBy.set(h.car, []); homeBy.get(h.car).push(h); }
@@ -89,6 +105,7 @@ export function buildTables(merged, diorama, centerArg) {
   const rows = [], stayRows = [], poseOut = [], evOut = [];
   for (const v of visits) {
     const { row, stays } = visitRow(v, center, homeBy, showBy);
+    row.staff = staff.sids.has(v.sid) ? 1 : 0;
     rows.push(row); stayRows.push(...stays);
     segments(poseRows(v)).forEach((seg, si) => { for (const p of seg) poseOut.push({ sid: v.sid, t: p.t, x: p.x, y: p.y, z: p.z, gx: p.gx, gy: p.gy, car_x: p.cx, car_y: p.cy, peek: p.peek, seg: si }); });
     for (const e of v.ev || []) evOut.push({ sid: v.sid, name: e[0], t: e[1], data: e[2] ?? '' });
@@ -100,6 +117,6 @@ export function buildTables(merged, diorama, centerArg) {
   files['events.csv'] = csv(evOut, ['sid', 'name', 't', 'data']);
   files['home.csv'] = csv(home.map((h) => ({ ...h, time_kst: kst(h.ts), save: (h.n || {}).save || 0, inside: (h.n || {}).inside || 0, rotate: (h.n || {}).rotate || 0 })), ['hid', 'car', 'time_kst', 'days', 'dur', 'part', 'gone', 'rotate', 'inside', 'save']);
   files['show.csv'] = csv(show.map((s) => ({ ...s, time_kst: kst(s.ts) })), ['time_kst', 'ev', 'car']);
-  files['cars.csv'] = csv(cars.map((c) => ({ ...c, made_kst: kst(c.t) })), ['id', 'sid', 'car', 'vehicle', 'made_kst', 'ext', 'int', 'name']);
-  return { files, center, counts: { visits: visits.length, pose: poseOut.length, home: home.length, show: show.length, cars: cars.length } };
+  files['cars.csv'] = csv(cars.map((c) => ({ ...c, made_kst: kst(c.t), staff: staff.carIds.has(c.id) ? 1 : 0 })), ['id', 'sid', 'car', 'vehicle', 'made_kst', 'ext', 'int', 'name', 'staff']);
+  return { files, center, counts: { staffVisits: staff.sids.size, staffCars: staff.carIds.size, visits: visits.length, pose: poseOut.length, home: home.length, show: show.length, cars: cars.length } };
 }

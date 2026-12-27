@@ -55,6 +55,16 @@ try {
   const visits2 = strFromU8(p(two.z, 'visits.csv')).trim().split('\n').slice(1);
   check(visits2.length === 2 && p(two.z, `images/${added.id}-ext.jpg`) && p(two.z, `images/${kp.rid}-ext.jpg`), '합친 ZIP: 관람 2줄, 두 차의 사진');
   check(/이번에 새로: 관람 1줄/.test(await page.textContent('#log')), '이번에 새로 받은 양 표시');
+  // 직원 기록 표시: 둘째 차(보관 번호)를 적음 → 새 ZIP의 staff.txt와 staff 칸 (그 차를 찍은 관람도). 다음에 이 ZIP을 고르면 이어 감
+  await page.fill('#staffIds', kp.rid); await page.fill('#staffMemo', '직원 시험');
+  const [ds] = await Promise.all([page.waitForEvent('download'), page.click('#staffAdd')]);
+  const fs = join(dir, ds.suggestedFilename()); await ds.saveAs(fs);
+  const zs = unzipSync(readFileSync(fs));
+  const staffTxt = strFromU8(p(zs, 'staff.txt') || new Uint8Array());
+  const vs = strFromU8(p(zs, 'visits.csv')).replace('\ufeff', '').trim().split('\n'), vh = vs[0].split(',');
+  const stOf = (sid) => (vs.find((r) => r.startsWith(sid)) || '').split(',')[vh.indexOf('staff')];
+  const cs = strFromU8(p(zs, 'cars.csv')).replace('\ufeff', '').trim().split('\n');
+  check(/-staff\.zip$/.test(ds.suggestedFilename()) && staffTxt.includes(`${kp.rid}  # 직원 시험`) && stOf('visitbbbb2') === '1' && stOf('visitaaaa1') === '0' && cs.find((r) => r.startsWith(kp.rid)).endsWith(',1'), `직원 기록 표시: 그 차와 관람만 staff 1 (${await page.textContent('#staffMsg')})`);
   // 보호자 요청: 첫 차(QR 번호)를 지움 → 서버에는 이미 없지만 ZIP에서 빠짐
   await page.fill('#delIds', added.id);
   const [d3] = await Promise.all([page.waitForEvent('download'), (async () => { await page.click('#del'); await page.click('#del'); })()]);

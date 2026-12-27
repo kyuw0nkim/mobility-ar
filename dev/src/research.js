@@ -11,6 +11,22 @@ export function setResearch(on) {
 }
 export function researchOn() { return state.on; }
 
+// 직원 시험 표시: 태블릿 관리자 화면에서 켜면 이 기기에 저장(그날 자정까지 또는 끌 때까지).
+// 켜진 동안의 관람·찍은 차에 staff: true를 붙임 (모으기는 그대로, 내려받은 표의 staff 칸이 1이라 분석에서 뺄 수 있음)
+const STAFF = 'raim.staffTest';
+export function staffTest() {
+  try { const until = +localStorage.getItem(STAFF); if (until > Date.now()) return true; if (until) localStorage.removeItem(STAFF); } catch (e) { /* 없음 */ }
+  return false;
+}
+export function setStaffTest(on) {
+  try {
+    if (!on) { localStorage.removeItem(STAFF); return; }
+    const k = new Date(Date.now() + 9 * 3600e3); // 한국 시각 오늘 자정까지
+    k.setUTCHours(24, 0, 0, 0);
+    localStorage.setItem(STAFF, String(k.getTime() - 9 * 3600e3));
+  } catch (e) { /* 저장 못 함 */ }
+}
+
 export function randomId(n = 10) {
   const a = 'abcdefghijkmnpqrstuvwxyz23456789';
   const b = new Uint8Array(n);
@@ -46,7 +62,7 @@ export class Visit {
     this.t0 = performance.now();
     this.onceSet = new Set();
     this.lastPose = -1;
-    this.v = { k: 'visit', sid: randomId(), dev: this.dev, at: Date.now(), how, ...extra, ev: [], n: {}, sec: {}, pose: [], part: 0 };
+    this.v = { k: 'visit', sid: randomId(), dev: this.dev, at: Date.now(), how, ...extra, ...(staffTest() ? { staff: true } : {}), ev: [], n: {}, sec: {}, pose: [], part: 0 };
   }
   t() { return r1((performance.now() - this.t0) / 1000); }
   ev(name, data) {

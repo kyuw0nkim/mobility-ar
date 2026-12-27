@@ -9,12 +9,13 @@
 //   pose.csv    동선 한 점 = 한 줄 (sid, t, x, y, z, gx, gy, car_x, car_y, peek, seg: 구간 번호)
 //   stays.csv   머문 자리 (sid, t0, dur, x, y)
 //   events.csv  사건 하나 = 한 줄 (sid, name, t, data)
+//   (visits.csv·cars.csv의 staff 칸: 직원 기록이면 1. 태블릿 '직원 시험'을 켠 동안 + out 폴더의 staff.txt에 적은 번호)
 //   home.csv · show.csv · cars.csv, images/<차id>-ext.jpg·-int.jpg·-name.png (보관한 차만), raw/*.jsonl (받은 그대로), diorama.json
 // 열 설명: README '연구용 기록'. 그림은 python3 tools/research-plots.py <out>
 // 이 폴더에는 아이 그림이 들어 있으니 연구 계획(IRB)에 적은 곳에만 두기. 저장소에 올리지 않기(.gitignore)
 import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildTables, mergeLines } from '../src/research-table.js';
+import { buildTables, mergeLines, parseStaff } from '../src/research-table.js';
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; };
 const BASE = (arg('--url', 'https://mobility-ar.vercel.app')).replace(/\/$/, '');
@@ -85,7 +86,9 @@ async function main() {
   if (!diorama && existsSync(new URL('../../diorama.json', import.meta.url))) diorama = JSON.parse(readFileSync(new URL('../../diorama.json', import.meta.url), 'utf8'));
   if (diorama) writeFileSync(join(OUT, 'diorama.json'), JSON.stringify(diorama, null, 1));
   const cArg = arg('--center', null);
-  const { files, center, counts } = buildTables(merged, diorama, cArg ? cArg.split(',').map(Number) : null);
+  const staffFile = join(OUT, 'staff.txt'); // 직원 기록 목록 (README '연구용 기록'): visits.csv·cars.csv의 staff 칸
+  const staffList = existsSync(staffFile) ? parseStaff(readFileSync(staffFile, 'utf8')) : [];
+  const { files, center, counts } = buildTables(merged, diorama, cArg ? cArg.split(',').map(Number) : null, staffList);
   console.log(`각도 기준점 (${center.map((x) => Math.round(x)).join(', ')}) cm`);
   for (const [name, text] of Object.entries(files)) writeFileSync(join(OUT, name), text);
   const savedCars = []; // 사진을 모두 저장한 차 (--prune은 이 차들만 서버에서 지움)
@@ -109,6 +112,6 @@ async function main() {
     if (!r.ok) throw new Error(`서버 비우기 실패: HTTP ${r.status} (받은 것은 ${OUT}에 저장됨)`);
     console.log(`서버에서 비움: 관람 ${body.logs.visit}줄, 집에서 보기 ${body.logs.home}줄, 퍼레이드 ${body.logs.show}줄, 보관한 차 ${savedCars.length}대${NO_IMAGES ? ' (--no-images라 차는 안 지움)' : ''}`);
   }
-  console.log(`관람 ${counts.visits}번 (동선 ${counts.pose}점), 집에서 보기 ${counts.home}번, 퍼레이드 ${counts.show}번, 보관한 차 ${counts.cars}대`);
+  console.log(`관람 ${counts.visits}번 (동선 ${counts.pose}점), 집에서 보기 ${counts.home}번, 퍼레이드 ${counts.show}번, 보관한 차 ${counts.cars}대` + (counts.staffVisits || counts.staffCars ? ` · 그중 직원 기록 관람 ${counts.staffVisits}번, 차 ${counts.staffCars}대 (staff 칸 1)` : ''));
 }
 if (import.meta.url === `file://${process.argv[1]}`) main().catch((e) => { console.error(e.message || e); process.exit(1); });
