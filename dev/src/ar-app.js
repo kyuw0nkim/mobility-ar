@@ -28,7 +28,7 @@ import { XRPairMapper } from './xr-mapper.js';
 import { createAdminGate } from './admin.js';
 import { showAvailable, sendCar, carPageUrl, qrSvg, deviceId } from './show-client.js';
 import { visit, researchOn, staffTest, setStaffTest } from './research.js';
-import { t as tr, tx, bind, setLang, getLang, wireLangSwitch, vehicleName, josa } from './i18n.js';
+import { t as tr, tx, bind, setLang, getLang, wireLangSwitch, vehicleName } from './i18n.js';
 import { carSnapshot } from './car-snapshot.js';
 import { CAR_TEMPLATES } from './car-templates.js';
 import { DepthOcclusion, DEPTH_REQUEST, hideDepthFromThree } from './occlusion.js';
@@ -580,7 +580,7 @@ function guardFrames(s) {
 window.addEventListener('error', (e) => { if (session) reportError('스크립트', e.error || e.message); });
 window.addEventListener('unhandledrejection', (e) => { if (session) reportError('비동기', e.reason); });
 function onEnd() {
-  setIntroStep(null); intro.next = [];
+  setIntroStep(null); intro.next = false;
   renderer.setAnimationLoop(null);
   if (reader) reader.cancel();
   gen++; inflight = null;
@@ -1099,69 +1099,54 @@ function updateHud(t) {
 // 관람객: [시작하기] → 도안 스캔 → 미리보기 → [이 차로 달리기]. (시험은 window.__raimSkipScan이면 바로 AR)
 carFlow = createCarFlow({ getAR: () => AR, onRun: () => runFromPreview(), onBack: (why) => visit.end(why || 'back') });
 
-// AR 처음 안내 (관람객만): 화면 아래 작은 안내 문구는 잘 안 읽혀서, 팝업으로 크게 하나씩 차례로 보여 줌
-//  1 markers: 표식 2개를 비춰 주세요 (AR에 들어오자마자. 내 차가 나타나거나 [알겠어요]를 누르면 닫힘)
-//  2 drive:   내 PBV가 도로를 달리고 있어요 (내 차가 처음 보이고 조금 뒤. [다음]을 누르면 3으로)
-//  3 peek:    PBV에 다가가면 지붕이 열려요 ([알겠어요]를 누르거나 실제로 지붕이 열리면 닫힘)
-// 2·3은 차가 보이도록 화면을 어둡게 하지 않고 위쪽에 띄움
-const INTRO_STEPS = ['markers', 'drive', 'peek'];
+// AR 처음 안내 (관람객만): 화면 아래 작은 안내 문구는 잘 안 읽혀서, 팝업으로 크게 차례로 보여 줌
+//  1 markers: 표식 2개를 비춰 주세요 (AR에 들어오자마자)
+//  2 car:     내 PBV가 도로를 달리고 있어요 + PBV에 다가가면 지붕이 열려요 (두 문장을 한 팝업에)
+//     1에서 [알겠어요]를 누르면 바로, 내 차가 나타나 1이 저절로 닫히면 차를 조금 보여 준 뒤 뜸.
+//     [알겠어요]를 누르거나 실제로 지붕이 열리면 닫힘. 차가 보이도록 화면을 어둡게 하지 않고 위쪽에 띄움
+// 차 이름은 규원 님 결정으로 어느 차든 'PBV'로 통일 (2026-12-27)
 const INTRO_CAR_DELAY = 1500; // 차가 나타나고 이만큼(ms) 보여 준 뒤 2번째 안내
-const intro = { step: null, next: [], carSince: null };
-// 이 안내에서는 괄호 설명 없이 짧은 이름만: PBV·택시·트럭
-function introCarName() {
-  const painted = (carFlow && carFlow.painted) || defaultPainted;
-  return painted && CAR_TEMPLATES[painted.vehicle] ? vehicleName(painted.vehicle).replace(/\s*\(.*\)\s*$/, '') : tr('차');
-}
-// 이/가: 'PBV'처럼 영어 글자로 끝나면 읽는 소리로 (엘·엠·엔·알만 받침)
-function introGa(w) {
-  const k = josa(w, '이', '가'); // 영어 화면이면 빈 글
-  if (!k || !/[a-z]$/i.test(w)) return k;
-  return /[lmnr]$/i.test(w) ? '이' : '가';
-}
+const intro = { step: null, next: false, carSince: null };
 function setIntroStep(step) {
   intro.step = step;
   const el = $('arIntro');
   if (!step) { el.hidden = true; return; }
   el.dataset.step = step;
   el.classList.toggle('step-car', step !== 'markers');
-  el.querySelectorAll('.ar-intro-steps b').forEach((b, i) => b.classList.toggle('on', i <= INTRO_STEPS.indexOf(step)));
+  el.querySelectorAll('.ar-intro-steps b').forEach((b, i) => b.classList.toggle('on', i <= (step === 'markers' ? 0 : 1)));
   if (step === 'markers') {
     const two = mapPairable();
     tx('arIntroTitle', two ? '검은 네모 표식 2개를 함께 비춰 주세요' : '검은 네모 표식을 비춰 주세요');
     tx('arIntroSub', two ? '도로 가장자리에 붙은 검은 네모 표식 2개가<br>화면에 같이 들어오게 담아요. 알아보면 내 차가 나타나요.'
       : '도로 가장자리에 붙은 검은 네모 표식을<br>화면에 담아요. 알아보면 내 차가 나타나요.', null, true);
     el.querySelector('.ar-intro-pic').classList.toggle('one', !two);
-    tx('btnArIntro', '알겠어요');
-  } else if (step === 'drive') {
-    tx('arIntroTitle', '내 {car}{ga} 도로를 달리고 있어요', { car: introCarName, ga: () => introGa(introCarName()) });
-    tx('arIntroSub', '태블릿으로 달리는 내 차를 따라가 보세요.');
-    tx('btnArIntro', '다음');
   } else {
-    tx('arIntroTitle', '{car}에 다가가면 지붕이 열려요', { car: introCarName });
-    tx('arIntroSub', '태블릿을 차 가까이 가져가면<br>지붕이 열리고 안이 보여요.', null, true);
-    tx('btnArIntro', '알겠어요');
+    tx('arIntroTitle', '내 PBV가 도로를 달리고 있어요<br>PBV에 다가가면 지붕이 열려요', null, true);
+    tx('arIntroSub', '');
   }
+  tx('btnArIntro', '알겠어요');
   el.hidden = false;
 }
 function showArIntro() {
-  intro.next = []; intro.carSince = null;
+  intro.next = false; intro.carSince = null;
   if (gate.on) { setIntroStep(null); return; }
-  intro.next = ['drive', 'peek'];
+  intro.next = true;
   setIntroStep('markers');
 }
 // 상태 문구를 고칠 때마다(0.2~0.3초): 차례 넘기기
 function tickIntro(now) {
-  if (gate.on) { if (intro.step) setIntroStep(null); intro.next = []; return; }
+  if (gate.on) { if (intro.step) setIntroStep(null); intro.next = false; return; }
   if (intro.step === 'markers' && fuser.ready) setIntroStep(null); // 내 차가 나타나면 첫 안내는 닫음
-  if (intro.step === 'peek' && peek > 0.6) { visit.ev('introPeekDone'); setIntroStep(null); intro.next = []; return; }
+  if (intro.step === 'car' && peek > 0.6) { visit.ev('introPeekDone'); setIntroStep(null); return; }
   const carShown = fuser.ready && carObj.visible && diorama.visible;
   intro.carSince = carShown ? intro.carSince ?? now : null;
-  if (!intro.step && intro.next.length && intro.carSince !== null && now - intro.carSince >= INTRO_CAR_DELAY) setIntroStep(intro.next.shift());
+  if (!intro.step && intro.next && intro.carSince !== null && now - intro.carSince >= INTRO_CAR_DELAY) { intro.next = false; setIntroStep('car'); }
 }
 $('btnArIntro').onclick = () => {
-  visit.ev({ markers: 'introOk', drive: 'introDriveOk', peek: 'introPeekOk' }[intro.step] || 'introOk');
-  // [다음]: 바로 다음 안내 (차가 아직 안 보이면 보일 때까지 기다림)
-  if (intro.step === 'drive' && intro.next.length) setIntroStep(intro.next.shift());
+  const was = intro.step;
+  visit.ev(was === 'car' ? 'introCarOk' : 'introOk');
+  // 1에서 [알겠어요]: 표식 안내는 닫고 바로 2번째 안내
+  if (was === 'markers' && intro.next) { intro.next = false; setIntroStep('car'); }
   else setIntroStep(null);
 };
 
