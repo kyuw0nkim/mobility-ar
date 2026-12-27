@@ -358,7 +358,7 @@ function shadowCanvas(fr, sx, sy, xc) {
 
 // 비치는 창문: 유리 자리(재질 지도의 파랑 = 금속성이 큰 곳)만 옅게 그려 안쪽이 보이게 함.
 // 굴절 유리(transmission)와 달리 화면을 한 번 더 그리지 않음
-export const GLASS_ALPHA = 0.55;
+export const GLASS_ALPHA = 0.8;
 const GLASS_MASK = 'smoothstep(0.1, 0.22, texture2D(metalnessMap, vMetalnessMapUv).b)';
 const seeThrough = (sh) => {
   sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `diffuseColor.a *= mix(1.0, ${GLASS_ALPHA}, ${GLASS_MASK});\n#include <opaque_fragment>`);
