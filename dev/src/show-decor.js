@@ -23,7 +23,7 @@ const EXCLUSIVE = [['snow', 'rain'], ['xmas', 'newyear']];
 // 차들 사이를 걷는 동물: 장식마다 하나. 관절 이름(body·neck·tail·leg*·knee*)이 같아 걷기 움직임을 같이 씀
 const KEY = 'raim-show-decor';
 const FADE_S = 2.2; // 켜고 끌 때 서서히
-const WALKERS = { xmas: { file: 'reindeer.glb', size: 1.5 }, newyear: { file: 'sheep.glb', size: 1.6, nightGain: 3 } }; // nightGain: 밤에 흰 양이 검은 양처럼 보이지 않게 색을 밝힘
+const WALKERS = { xmas: { file: 'reindeer.glb', size: 1.5 }, newyear: { file: 'sheep.glb', size: 1.6, nightGain: 2.5 } }; // nightGain: 밤에 흰 양이 검은 양처럼 보이지 않게 색을 밝힘
 
 function loadState(params) {
   const q = params.get('decor');
