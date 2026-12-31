@@ -284,24 +284,29 @@ def cjk_font():
 def build_newyear():
     made = {'bg': [], 'fg': []}
     rnd.seed(27)
-    RED, RED2 = mat('n_red', '#e3262f', 0.42), mat('n_red2', '#c81e28', 0.42)
-    GOLD = mat('n_gold', '#f4c23c', 0.3)
-    WHITE = mat('n_white', '#f4f1ea', 0.5)
-    SAEK = [mat(f'n_saek{i}', c, 0.5) for i, c in enumerate(['#8e5bb5', '#e65a3c', '#f2cf3a', '#6cbf4f', '#2f9fc0', '#ef7fb0'])]
-    PINK, PEARL = mat('n_pink', '#f4b3c2', 0.4), mat('n_pearl', '#eef3f6', 0.3)
-    COIN, COIN2 = mat('n_coin', '#f0b53a', 0.28), mat('n_coin2', '#e09f2a', 0.32)
-    for m in (GOLD, COIN, COIN2):
-        try: m.node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value = 0.35
-        except Exception: pass
+    # 색은 규원 님이 준 복주머니 사진에서 뽑아 맞춤. 채도가 죽지 않게 제 색으로 아주 조금 스스로 빛나게 (vivid)
+    def vivid(name, hexcol, rough=0.45, k=0.22):
+        m = mat(name, hexcol, rough); b = m.node_tree.nodes['Principled BSDF']
+        b.inputs['Emission Color'].default_value = (*lin(hexcol), 1)
+        b.inputs['Emission Strength'].default_value = k * (0.35 if NIGHT else 1)
+        return m
+    RED, RED2 = vivid('n_red', '#fb0420'), vivid('n_red2', '#d00018', k=0.05)
+    GOLD = vivid('n_gold', '#ffd84a', 0.35)
+    WHITE = mat('n_white', '#fbfaf5', 0.5)
+    # 앞 가운데(노랑)부터 오른쪽으로: 노랑·초록·파랑·…·보라·주황 (한 줄 40°)
+    SAEK = [vivid(f'n_saek{i}', c, 0.5) for i, c in enumerate(['#ffe01f', '#6fd021', '#1595c4', '#f0609e', '#fb4a1c', '#ffe01f', '#6fd021', '#a8359f', '#fb4a1c'])]
+    PINK, PEARL = mat('n_pink', '#ffb9c0', 0.4), mat('n_pearl', '#e3f2fa', 0.3)
+    COIN, COIN2 = vivid('n_coin', '#ffe768', 0.3, 0.3), vivid('n_coin2', '#ffcb33', 0.35, 0.3)   # 밝은 금색 (윗면·옆면)
     mats = [RED, RED2, GOLD, WHITE, PINK, PEARL, COIN, COIN2] + SAEK
     MI = {m.name: i for i, m in enumerate(mats)}
     bm = bmesh.new()
     CX, CY, Z0, S = 19.0, 19.5, 0.18, 1.4      # 자리(과학관 오른쪽 앞 광장, 가로등 x=0·28 사이)·크기
     # 옆모습 (높이, 반지름): 둥근 아래 → 잘록한 목 → 꽃잎처럼 벌어진 주둥이
-    PROF = [(0.0, 2.3), (0.08, 2.6), (0.35, 3.55), (0.95, 4.25), (1.8, 4.55), (2.7, 4.45), (3.6, 4.0), (4.4, 3.2),
-            (5.0, 2.25), (5.45, 1.45), (5.7, 1.15), (5.95, 1.2), (6.3, 1.65), (6.7, 2.25), (6.95, 2.5)]
-    BAND = (2.55, 2.85)       # 흰 띠 (이보다 아래는 색동, 위는 빨강)
-    NSEG = 60
+    # 사진처럼 가로와 세로가 비슷하게 (가로가 넓으면 넙적해 보임)
+    PROF = [(0.0, 2.35), (0.1, 2.75), (0.35, 3.2), (0.8, 3.5), (1.5, 3.68), (2.2, 3.72), (2.8, 3.66), (3.15, 3.57), (3.7, 3.33), (4.3, 2.95),
+            (4.9, 2.42), (5.4, 1.85), (5.8, 1.32), (6.08, 1.0), (6.3, 0.94), (6.55, 1.08), (7.0, 1.42), (7.5, 1.78), (7.72, 1.9)]
+    BAND = (2.8, 3.15)        # 흰 띠 (이보다 아래는 색동, 위는 빨강)
+    NSEG = 72
     def r_at(z):
         for (z0, r0), (z1, r1) in zip(PROF, PROF[1:]):
             if z0 <= z <= z1: return r0 + (r1 - r0) * (z - z0) / max(1e-6, z1 - z0)
@@ -313,7 +318,7 @@ def build_newyear():
             a = 2 * math.pi * k / NSEG
             rr, zz = r, z
             if j >= len(PROF) - 2:                            # 주둥이 끝: 물결 모양으로 위아래 출렁
-                w = math.cos(a * 6); zz += 0.32 * w * (1 if j == len(PROF) - 1 else 0.5); rr *= 1 + 0.06 * w
+                w = math.cos(a * 6); zz += 0.2 * w; rr *= 1 + 0.06 * w
             ring.append(bm.verts.new((CX + math.cos(a) * rr * S, CY + math.sin(a) * rr * S, Z0 + zz * S)))
         rings.append(ring)
     for j in range(len(rings) - 1):
@@ -324,13 +329,13 @@ def build_newyear():
             f = bm.faces.new(vs); f.smooth = True
             zc = (PROF[j][0] + PROF[j + 1][0]) / 2
             a = 2 * math.pi * (k + 0.5) / NSEG
-            if zc < BAND[0]: f.material_index = MI[f'n_saek{int(((a + 0.35) % (2 * math.pi)) / (2 * math.pi) * 9) % len(SAEK)}']
+            if zc < BAND[0]: f.material_index = MI[f'n_saek{int((math.degrees(a) - 270 + 20) % 360 // 40)}']
             elif zc < BAND[1]: f.material_index = MI['n_white']
-            elif j >= len(PROF) - 2: f.material_index = MI['n_gold']   # 주둥이 테두리 금색
+            elif j == len(PROF) - 2: f.material_index = MI['n_gold']   # 주둥이 테두리 금색
             else: f.material_index = MI['n_red']
     bm.faces.new(rings[0][::-1]).material_index = MI['n_saek0']  # 바닥
     # 주둥이 안쪽 (어두운 빨강 뚜껑)
-    inner = [bm.verts.new((CX + math.cos(2 * math.pi * k / NSEG) * 2.0 * S, CY + math.sin(2 * math.pi * k / NSEG) * 2.0 * S, Z0 + 6.75 * S)) for k in range(NSEG)]
+    inner = [bm.verts.new((CX + math.cos(2 * math.pi * k / NSEG) * 1.55 * S, CY + math.sin(2 * math.pi * k / NSEG) * 1.55 * S, Z0 + 7.2 * S)) for k in range(NSEG)]
     bm.faces.new(inner).material_index = MI['n_red2']
     # 흰 띠는 살짝 도톰하게
     res = bmesh.ops.create_cone(bm, cap_ends=False, segments=NSEG, radius1=r_at(BAND[0]) * S * 1.012, radius2=r_at(BAND[1]) * S * 1.012, depth=(BAND[1] - BAND[0]) * S)
@@ -346,11 +351,11 @@ def build_newyear():
             for f in {f for v in c['verts'] for f in v.link_faces}: f.material_index = mi; f.smooth = True
             ico(bm, tuple(b), r * 1.0, mi, 1)
     # 금색 매듭끈: 목을 두 번 감고, 앞에 나비매듭 + 늘어진 끈 끝에 분홍·흰 구슬
-    zn = Z0 + 5.72 * S
+    zn = Z0 + 6.3 * S
     for dz in (-0.12, 0.14):
-        rr = 1.2 * S + 0.12
+        rr = 0.98 * S + 0.12
         tube([(CX + math.cos(a) * rr, CY + math.sin(a) * rr, zn + dz * S) for a in (2 * math.pi * i / 24 for i in range(25))], 0.13, MI['n_gold'])
-    fx, fy, fz = CX, CY - 1.22 * S - 0.2, zn
+    fx, fy, fz = CX, CY - 1.0 * S - 0.2, zn
     ico(bm, (fx, fy, fz), 0.32, MI['n_gold'], 2, sq=(1.1, 0.8, 1.0))
     for sd in (-1, 1):
         loop = [(fx + sd * (0.2 + 1.2 * math.sin(t * math.pi) ** 0.8 * (1 - 0.15 * t)) * S * 0.95, fy - 0.1, fz + 0.75 * S * math.sin(t * 2 * math.pi) * 0.75 + 0.05) for t in (i / 14 for i in range(15))]
@@ -358,9 +363,9 @@ def build_newyear():
         hang = [(fx, fy, fz)]
         for i in range(1, 9):
             t = i / 8
-            z = fz - 1.05 * S * t
+            z = fz - 1.6 * S * t
             rr = r_at((z - Z0) / S) * S
-            x = fx + sd * 1.75 * S * t
+            x = fx + sd * 1.75 * S * t ** 0.75
             y = CY - math.sqrt(max(0.05, rr * rr - (x - CX) ** 2)) - 0.22
             hang.append((x, y, z))
         tube(hang, 0.1, MI['n_gold'])
@@ -374,9 +379,9 @@ def build_newyear():
     td = bpy.data.curves.new('n_fuk', 'FONT')
     try: td.font = bpy.data.fonts.load(font or G['FONT_BOLD'])
     except Exception: pass
-    td.body = '福' if font else '복'; td.size = 2.3 * S; td.extrude = 0.08; td.align_x = 'CENTER'; td.align_y = 'CENTER'
+    td.body = '福' if font else '복'; td.size = 2.3 * S; td.extrude = 0.08; td.offset = 0.04; td.align_x = 'CENTER'; td.align_y = 'CENTER'
     to = bpy.data.objects.new('n_fuk', td); coll.objects.link(to)
-    to.rotation_euler = (math.radians(90), 0, 0); to.location = (CX, CY - 5, Z0 + 3.75 * S)
+    to.rotation_euler = (math.radians(90), 0, 0); to.location = (CX, CY - 5, Z0 + 4.25 * S)
     deps = bpy.context.evaluated_depsgraph_get()
     me = bpy.data.meshes.new_from_object(to.evaluated_get(deps))
     me.transform(to.matrix_world); bpy.data.objects.remove(to)
@@ -399,10 +404,10 @@ def build_newyear():
         fs = {f for v in c['verts'] for f in v.link_faces}
         for f in fs: f.material_index = 0 if abs(f.normal.z) > 0.5 else 1; f.smooth = abs(f.normal.z) < 0.5
     from mathutils import Euler
-    for (sx, sy, n) in ((CX + 6.6, CY - 3.2, 9), (CX - 6.4, CY - 3.6, 5), (CX + 7.4, CY - 0.6, 4)):
+    for (sx, sy, n) in ((CX + 6.0, CY - 2.8, 8), (CX - 5.8, CY - 3.2, 4), (CX + 7.0, CY - 0.6, 4)):
         for i in range(n): coin(sx + rnd.uniform(-0.1, 0.1), sy + rnd.uniform(-0.1, 0.1), Z0 + i * 0.23, 0, rnd.uniform(0, 3))
     for i in range(14):
-        a = rnd.uniform(-2.9, -0.25); rr = rnd.uniform(5.8, 8.2)
+        a = rnd.uniform(-2.9, -0.25); rr = rnd.uniform(5.2, 7.6)
         coin(CX + math.cos(a) * rr, CY + math.sin(a) * rr * 0.75, Z0, rnd.uniform(0, 0.12), rnd.uniform(0, 3))
     made['bg'].append(new_obj('newyear_coins', bm, [COIN, COIN2]))
     return made
