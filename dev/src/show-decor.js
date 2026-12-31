@@ -23,7 +23,7 @@ const EXCLUSIVE = [['snow', 'rain'], ['xmas', 'newyear']];
 // 차들 사이를 걷는 동물: 장식마다 하나. 관절 이름(body·neck·tail·leg*·knee*)이 같아 걷기 움직임을 같이 씀
 const KEY = 'raim-show-decor';
 const FADE_S = 2.2; // 켜고 끌 때 서서히
-const WALKERS = { xmas: { file: 'reindeer.glb', size: 1.5 }, newyear: { file: 'sheep.glb', size: 1.6 } };
+const WALKERS = { xmas: { file: 'reindeer.glb', size: 1.5 }, newyear: { file: 'sheep.glb', size: 1.6, nightGain: 3 } }; // nightGain: 밤에 흰 양이 검은 양처럼 보이지 않게 색을 밝힘
 
 function loadState(params) {
   const q = params.get('decor');
@@ -163,7 +163,9 @@ export function makeDecor({ scene, backdrop, params, addWalker, removeWalker }) 
     const J = {};
     for (const n of ['body', 'neck', 'tail', 'legFL', 'legFR', 'legBL', 'legBR', 'kneeFL', 'kneeFR', 'kneeBL', 'kneeBR']) J[n] = m.getObjectByName(n);
     for (const n of Object.keys(J)) if (J[n]) J[n].userData.p0 = J[n].position.clone();
-    walking[id] = { obj, J, phase: 0, entry: addWalker(obj, { initial }) };
+    const mats = new Map(); // 재료 → 원래 색
+    m.traverse((o) => { if (o.isMesh && !mats.has(o.material)) { o.material.userData.color0 ||= o.material.color.clone(); mats.set(o.material, o.material.userData.color0); } });
+    walking[id] = { obj, J, phase: 0, mats, nightGain: WALKERS[id].nightGain || 0, entry: addWalker(obj, { initial }) };
   }
   const leaving = []; // 끈 뒤 화면 밖으로 걸어 나가는 중인 동물 (빠질 때까지 계속 걷게)
   function walkerOff(id) {
@@ -183,6 +185,7 @@ export function makeDecor({ scene, backdrop, params, addWalker, removeWalker }) 
     for (const w of Object.values(walking)) animateOne(w, dt, t);
   }
   function animateOne(deer, dt, t) {
+    if (deer.nightGain) for (const [mt, c0] of deer.mats) mt.color.copy(c0).multiplyScalar(1 + deer.nightGain * (skyW.night || 0));
     if (!deer.J.body) return;
     const v = deer.entry.v || 0; // 차 고리 위 속도 (단위/초)
     const walk = Math.min(1, v / 3);
