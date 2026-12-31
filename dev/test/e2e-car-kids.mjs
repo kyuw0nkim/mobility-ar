@@ -1,5 +1,6 @@
 // 유아용 한 장 도안: 차마다 한 장을 꾸며 비스듬히 찍은 사진 → 앱이 한 장으로 바로 미리보기
-//  - 옆면 칠(빨강 점, 가운데에서 비켜 칠함)이 양쪽 옆면에 들어가는지: PBV는 같은 자리, 택시·트럭은 좌우 뒤집힌 자리
+//  - 옆면 칠(빨강 점, 가운데에서 비켜 칠함)이 양쪽 옆면에 같은 자리로 들어가는지(뒤집지 않아 글씨가 바르게).
+//    택시·트럭은 차 모양만 뒤집혀서 왼쪽 옆면의 인쇄된 바퀴는 왼쪽 옆면 자리, 차체 칠(연두)도 채워짐
 //  - 뒷모습 흰 차체가 옆면 주 색(차체 전체를 연두로 칠함)으로, 지붕은 차마다 기본 색, 실내(파란 상자)·이름이 들어가는지
 //  - 진행 단계는 '유아용 도안 > 나만의 차 확인' 두 단계, 찍은 도안은 한 장만 보임
 // 화면 사진: test/kids-*.png (또는 인자로 준 폴더)
@@ -46,6 +47,7 @@ async function photo(vehicle, b64, file) {
     ctx.fillStyle = `rgb(${RED})`; ctx.beginPath(); ctx.ellipse(ex, ey, 10, 4.5, 0, 0, 7); ctx.fill();
     ctx.fillStyle = `rgb(${BLUE})`; ctx.fillRect(bx, by, 50 * s, 30 * s);
     ctx.fillStyle = '#111'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('하늘 차', nb[0], nb[1]);
+    ctx.font = 'bold 9px sans-serif'; ctx.fillText('ABC 123', (body[0][0] + body[1][0]) / 2 - 15, (body[0][1] + body[1][1]) / 2 - 1); // 옆면 글씨 (반대쪽에서도 바르게)
     return cv.toDataURL('image/png');
   }, { b64, GREEN, RED, BLUE, ex, ey, body, bx, by, nb, s: intR.ax });
   await p.setContent(`<style>body{margin:0;background:#7b6a55;width:1200px;height:1500px;overflow:hidden;perspective:1600px}
@@ -85,9 +87,9 @@ for (const [n, vehicle] of ['pbv', 'taxi', 'truck'].entries()) {
   await page.waitForFunction(() => !document.getElementById('preview').hidden, null, { timeout: 15000 });
   // 왼쪽 옆면에서 빨강 점이 있어야 할 자리: PBV는 같은 x, 택시·트럭은 좌우 뒤집힌 x
   const xR = (R.bbox[0] + R.bbox[2]) / 2 + 30, yR = R.window[0][3] + 13, dyL = Ls.bbox[1] - R.bbox[1];
-  const xL = t.both ? xR : (Ls.bbox[0] + Ls.bbox[2]) - xR + 0 * dyL;
-  const xLwrong = t.both ? (Ls.bbox[0] + Ls.bbox[2]) - xR : xR;
-  const info = await page.evaluate(({ xR, yR, xL, xLwrong, yL, back, I }) => {
+  const xL = xR, xLwrong = (Ls.bbox[0] + Ls.bbox[2]) - xR; // 아이 그림은 뒤집지 않음
+  const hubL = Ls.hubs.map((c) => [c.cx, c.cy]), bodyL = [(Ls.bbox[0] + Ls.bbox[2]) / 2 - 20, Ls.window[0][3] + 6];
+  const info = await page.evaluate(({ xR, yR, xL, xLwrong, yL, back, I, hubL, bodyL }) => {
     const p = window.__raimAR.carFlow().painted;
     const at = (cv, x, y) => { const d = cv.getContext('2d').getImageData(Math.round(x * 4) - 2, Math.round(y * 4) - 2, 5, 5).data; const s = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) for (let j = 0; j < 3; j++) s[j] += d[i + j]; return s.map((v) => Math.round(v / 25)); };
     const nc = p.nameCanvas;
@@ -98,10 +100,13 @@ for (const [n, vehicle] of ['pbv', 'taxi', 'truck'].entries()) {
       right: at(p.ext, xR, yR), left: at(p.ext, xL, yL), leftWrong: at(p.ext, xLwrong, yL),
       back: at(p.int, back[0], back[1]), blue: at(p.int, I[0] + 65, I[1] + 35), roof: p.roof, roofPicked: p.roofPicked,
       dark, steps, flat2: document.getElementById('previewFlat2').hidden,
+      hubs: hubL.map(([x, y]) => at(p.ext, x, y)), bodyL: at(p.ext, bodyL[0], bodyL[1]),
     };
-  }, { xR, yR, xL, xLwrong, yL: yR + dyL, back: [(t.int.views[1].bbox[0] + t.int.views[1].bbox[2]) / 2, t.int.views[1].lower[0][1] - 4], I: t.int.interior });
+  }, { xR, yR, xL, xLwrong, yL: yR + dyL, hubL, bodyL, back: [(t.int.views[1].bbox[0] + t.int.views[1].bbox[2]) / 2, t.int.views[1].lower[0][1] - 4], I: t.int.interior });
   ok(near(info.right, RED, 95), `오른쪽 옆면 빨강 rgb(${info.right})`);
-  ok(near(info.left, RED, 95) && !near(info.leftWrong, RED, 95), `왼쪽 옆면 빨강이 ${t.both ? '같은 자리' : '좌우 뒤집힌 자리'} rgb(${info.left}) (다른 자리 rgb(${info.leftWrong}))`);
+  ok(near(info.left, RED, 95) && !near(info.leftWrong, RED, 95), `왼쪽 옆면 빨강이 같은 자리(뒤집지 않음) rgb(${info.left}) (뒤집힌 자리 rgb(${info.leftWrong}))`);
+  ok(info.hubs.every((c) => near(c, [204, 204, 204], 40)), `왼쪽 옆면 바퀴 휠은 왼쪽 옆면 자리 ${info.hubs.map((c) => `rgb(${c})`).join(' ')}`);
+  ok(near(info.bodyL, GREEN, 90), `왼쪽 옆면 차체 칠(연두) rgb(${info.bodyL})`);
   ok(near(info.back, GREEN, 90), `뒷모습 차체가 옆면 주 색(연두) rgb(${info.back})`);
   ok(!info.roofPicked && info.roof === t.roof, `지붕은 기본 색 ${info.roof}`);
   ok(near(info.blue, BLUE, 95), `실내 파란 상자 rgb(${info.blue})`);
