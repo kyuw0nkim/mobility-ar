@@ -109,7 +109,8 @@ function unflipKid(ext, blank, vehicle, body) {
   for (let i = 0; i < isKid.length; i++) {
     if (!mL[i]) continue;
     const o = i * 4;
-    if (isKid[i]) { O[o] = S[o]; O[o + 1] = S[o + 1]; O[o + 2] = S[o + 2]; } else if (fill && !plainL[i]) { O[o] = fill[0]; O[o + 1] = fill[1]; O[o + 2] = fill[2]; }
+    if (plainL[i]) continue; // 반대쪽에 인쇄된 선·바퀴 덮개·창문은 그대로 (트럭은 양쪽 바퀴 자리가 달라 옮긴 그림이 덮개를 덮을 수 있음)
+    if (isKid[i]) { O[o] = S[o]; O[o + 1] = S[o + 1]; O[o + 2] = S[o + 2]; } else if (fill) { O[o] = fill[0]; O[o + 1] = fill[1]; O[o + 2] = fill[2]; }
   }
   ec.putImageData(out, x0, y0 + dy);
   return { kid, white, fill: !!fill };

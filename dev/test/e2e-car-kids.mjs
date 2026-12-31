@@ -88,8 +88,11 @@ for (const [n, vehicle] of ['pbv', 'taxi', 'truck'].entries()) {
   // 왼쪽 옆면에서 빨강 점이 있어야 할 자리: PBV는 같은 x, 택시·트럭은 좌우 뒤집힌 x
   const xR = (R.bbox[0] + R.bbox[2]) / 2 + 30, yR = R.window[0][3] + 13, dyL = Ls.bbox[1] - R.bbox[1];
   const xL = xR, xLwrong = (Ls.bbox[0] + Ls.bbox[2]) - xR; // 아이 그림은 뒤집지 않음
+  // 바퀴 덮개(회색 띠): 타이어 위 꼭대기에서 1.2mm 위 (연두 칠 상자가 덮는 높이)
+  //  트럭은 양쪽 바퀴 자리가 달라, 오른쪽에서는 흰 종이(칠한 곳)인 (37, 142)mm가 왼쪽에서는 덮개 자리
+  const archL = [...Ls.tires.map((c) => [c.cx, c.cy - c.r - 1.2]), ...(vehicle === 'truck' ? [[37, 142 + (Ls.bbox[1] - R.bbox[1])]] : [])];
   const hubL = Ls.hubs.map((c) => [c.cx, c.cy]), bodyL = [(Ls.bbox[0] + Ls.bbox[2]) / 2 - 20, Ls.window[0][3] + 6];
-  const info = await page.evaluate(({ xR, yR, xL, xLwrong, yL, back, I, hubL, bodyL }) => {
+  const info = await page.evaluate(({ xR, yR, xL, xLwrong, yL, back, I, hubL, bodyL, archL }) => {
     const p = window.__raimAR.carFlow().painted;
     const at = (cv, x, y) => { const d = cv.getContext('2d').getImageData(Math.round(x * 4) - 2, Math.round(y * 4) - 2, 5, 5).data; const s = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) for (let j = 0; j < 3; j++) s[j] += d[i + j]; return s.map((v) => Math.round(v / 25)); };
     const nc = p.nameCanvas;
@@ -100,13 +103,14 @@ for (const [n, vehicle] of ['pbv', 'taxi', 'truck'].entries()) {
       right: at(p.ext, xR, yR), left: at(p.ext, xL, yL), leftWrong: at(p.ext, xLwrong, yL),
       back: at(p.int, back[0], back[1]), blue: at(p.int, I[0] + 65, I[1] + 35), roof: p.roof, roofPicked: p.roofPicked,
       dark, steps, flat2: document.getElementById('previewFlat2').hidden,
-      hubs: hubL.map(([x, y]) => at(p.ext, x, y)), bodyL: at(p.ext, bodyL[0], bodyL[1]),
+      hubs: hubL.map(([x, y]) => at(p.ext, x, y)), bodyL: at(p.ext, bodyL[0], bodyL[1]), arch: archL.map(([x, y]) => at(p.ext, x, y)),
     };
-  }, { xR, yR, xL, xLwrong, yL: yR + dyL, hubL, bodyL, back: [(t.int.views[1].bbox[0] + t.int.views[1].bbox[2]) / 2, t.int.views[1].lower[0][1] - 4], I: t.int.interior });
+  }, { xR, yR, xL, xLwrong, yL: yR + dyL, hubL, bodyL, archL, back: [(t.int.views[1].bbox[0] + t.int.views[1].bbox[2]) / 2, t.int.views[1].lower[0][1] - 4], I: t.int.interior });
   ok(near(info.right, RED, 95), `오른쪽 옆면 빨강 rgb(${info.right})`);
   ok(near(info.left, RED, 95) && !near(info.leftWrong, RED, 95), `왼쪽 옆면 빨강이 같은 자리(뒤집지 않음) rgb(${info.left}) (뒤집힌 자리 rgb(${info.leftWrong}))`);
   ok(info.hubs.every((c) => near(c, [204, 204, 204], 40)), `왼쪽 옆면 바퀴 휠은 왼쪽 옆면 자리 ${info.hubs.map((c) => `rgb(${c})`).join(' ')}`);
   ok(near(info.bodyL, GREEN, 90), `왼쪽 옆면 차체 칠(연두) rgb(${info.bodyL})`);
+  if (!t.both) ok(info.arch.every((c) => near(c, [138, 145, 155], 30)), `왼쪽 옆면 인쇄된 바퀴 덮개는 그대로 ${info.arch.map((c) => `rgb(${c})`).join(' ')}`);
   ok(near(info.back, GREEN, 90), `뒷모습 차체가 옆면 주 색(연두) rgb(${info.back})`);
   ok(!info.roofPicked && info.roof === t.roof, `지붕은 기본 색 ${info.roof}`);
   ok(near(info.blue, BLUE, 95), `실내 파란 상자 rgb(${info.blue})`);
