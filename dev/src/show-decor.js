@@ -1,11 +1,12 @@
-// 퍼레이드 날씨·장식 (관리자 ⚙에서 켜고 끔): 눈 · 비 · 크리스마스
+// 퍼레이드 날씨·장식 (관리자 ⚙에서 켜고 끔): 눈 · 비 · 크리스마스 · 새해
 //  - 쌓인 눈·젖은 길과 물웅덩이·트리와 화환은 Blender로 미리 렌더한 투명 겹 그림 (tools/blender/decor_bg.py)
 //    parade/decor-<장식>-<bg|fg>-<때>.webp 를 배경 그림 바로 위(bg)·앞 나무 위(fg)에 얹고, 시간대 무게에 맞춰 같이 바꿔 낀다
 //  - 날리는 눈·빗줄기·빗방울 튀김은 맨 앞 2D 캔버스(#wx), 비 올 때는 화면을 흐리고 어둡게
 //  - 크리스마스: 트리·전구 줄 전구가 반짝이고(밤에 더 밝게), 루돌프(parade/reindeer.glb, tools/blender/reindeer.py)가
 //    차들 사이에 끼어 길을 따라 걷는다
+//  - 새해(2027 정미년 양띠): 과학관 옆 복주머니·금화(겹 그림), 루돌프 대신 양(parade/sheep.glb, tools/blender/sheep.py)이 걷는다
 //  - 고른 것은 이 모니터(브라우저)에 저장돼 새로 고침해도 유지. 주소 ?decor=snow,xmas 로도 켤 수 있음 (?decor=none 끄기)
-//  - 눈과 비는 함께 켜지지 않음 (하나를 켜면 다른 것은 꺼짐). 크리스마스는 눈·비와 같이 켤 수 있음
+//  - 눈과 비는 함께 켜지지 않음 (하나를 켜면 다른 것은 꺼짐). 크리스마스와 새해도 하나만 (같은 자리에 트리와 복주머니가 겹치지 않게). 눈·비와는 같이 켤 수 있음
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { NAMES, DIR, css, setLayerOpacity, blobShadow } from './show-backdrop.js';
@@ -14,11 +15,15 @@ export const DECORS = [
   { id: 'snow', label: '눈', icon: '❄️' },
   { id: 'rain', label: '비', icon: '🌧️' },
   { id: 'xmas', label: '크리스마스', icon: '🎄' },
+  { id: 'newyear', label: '새해', icon: '🐑' },
 ];
-const LAYERS = { snow: ['bg', 'fg'], rain: ['bg'], xmas: ['bg'] };
+const LAYERS = { snow: ['bg', 'fg'], rain: ['bg'], xmas: ['bg'], newyear: ['bg'] };
+// 함께 켜지지 않는 짝 (하나를 켜면 다른 것은 꺼짐)
+const EXCLUSIVE = [['snow', 'rain'], ['xmas', 'newyear']];
+// 차들 사이를 걷는 동물: 장식마다 하나. 관절 이름(body·neck·tail·leg*·knee*)이 같아 걷기 움직임을 같이 씀
 const KEY = 'raim-show-decor';
 const FADE_S = 2.2; // 켜고 끌 때 서서히
-const DEER_SIZE = 1.5;
+const WALKERS = { xmas: { file: 'reindeer.glb', size: 1.5 }, newyear: { file: 'sheep.glb', size: 1.6, nightGain: 2.5 } }; // nightGain: 밤에 흰 양이 검은 양처럼 보이지 않게 색을 밝힘
 
 function loadState(params) {
   const q = params.get('decor');
@@ -29,7 +34,7 @@ function loadState(params) {
 export function makeDecor({ scene, backdrop, params, addWalker, removeWalker }) {
   const $ = (id) => document.getElementById(id);
   const on = loadState(params);
-  if (on.has('snow') && on.has('rain')) on.delete('rain');
+  for (const [a, b] of EXCLUSIVE) if (on.has(a) && on.has(b)) on.delete(a === 'snow' ? b : a); // 예전 저장값: 눈·새해를 남김
   const level = Object.fromEntries(DECORS.map((d) => [d.id, on.has(d.id) ? 1 : 0])); // 0~1 서서히
   const listeners = [];
 
@@ -40,7 +45,7 @@ export function makeDecor({ scene, backdrop, params, addWalker, removeWalker }) 
     for (const l of layers) imgs[d][l] = NAMES.map((n) => backdrop.addImage(l, `${DIR}decor-${d}-${l}-${n}.webp`));
   }
   // 차례: 젖은 길 → 눈 → 크리스마스 (같은 겹 안에서 뒤에 붙은 것이 위)
-  for (const d of ['snow', 'xmas']) for (const l of LAYERS[d]) for (const im of imgs[d][l]) im.parentNode.appendChild(im);
+  for (const d of ['snow', 'xmas', 'newyear']) for (const l of LAYERS[d]) for (const im of imgs[d][l]) im.parentNode.appendChild(im);
 
   // ---------- 날씨 캔버스 (날리는 눈·빗줄기) ----------
   const wx = $('wx'), g = wx.getContext('2d');
@@ -137,43 +142,50 @@ export function makeDecor({ scene, backdrop, params, addWalker, removeWalker }) 
     scene.add(bulbs);
   }).catch(() => {});
 
-  // ---------- 루돌프 ----------
-  let deerSrc = null, deerLoading = null, deer = null; // deer: {obj, J, phase}
-  function loadDeer() {
-    if (!deerLoading) deerLoading = new Promise((res) => new GLTFLoader().load(`${DIR}reindeer.glb`, (g2) => { deerSrc = g2.scene; res(deerSrc); }, undefined, () => res(null)));
-    return deerLoading;
+  // ---------- 걷는 동물 (크리스마스: 루돌프, 새해: 양) ----------
+  const srcs = {}, walking = {}; // walking[장식] = {obj, J, phase, entry}
+  function loadWalker(id) {
+    if (!srcs[id]) srcs[id] = new Promise((res) => new GLTFLoader().load(`${DIR}${WALKERS[id].file}`, (g2) => res(g2.scene), undefined, () => res(null)));
+    return srcs[id];
   }
-  async function deerOn(initial) {
-    const src = await loadDeer();
-    if (!src || deer || !on.has('xmas')) return;
+  async function walkerOn(id, initial) {
+    const src = await loadWalker(id);
+    if (!src || walking[id] || !on.has(id)) return;
     const m = src.clone(true);
     m.rotation.x = Math.PI / 2; // glTF(y 위) → 장면(z 위). 얼굴 +x = 가는 쪽
     // 바닥 그림자: 몸통 크기에 맞춘 타원 (진하기는 차와 함께 backdrop.apply가 맞춤). 크기는 겹에 넣기 전(모델 단위)에 잼
     const bb = new THREE.Box3().setFromObject(m), sz = bb.getSize(new THREE.Vector3()), mid = bb.getCenter(new THREE.Vector3());
-    const obj = new THREE.Group(); obj.add(m); obj.scale.setScalar(DEER_SIZE);
+    const size = WALKERS[id].size;
+    const obj = new THREE.Group(); obj.add(m); obj.scale.setScalar(size);
     const blob = blobShadow(sz.x * 1.25, sz.y * 1.6);
-    blob.position.set(mid.x, mid.y, 0.01 / DEER_SIZE);
+    blob.position.set(mid.x, mid.y, 0.01 / size);
     obj.add(blob);
     const J = {};
     for (const n of ['body', 'neck', 'tail', 'legFL', 'legFR', 'legBL', 'legBR', 'kneeFL', 'kneeFR', 'kneeBL', 'kneeBR']) J[n] = m.getObjectByName(n);
     for (const n of Object.keys(J)) if (J[n]) J[n].userData.p0 = J[n].position.clone();
-    deer = { obj, J, phase: 0, entry: addWalker(obj, { initial }) };
+    const mats = new Map(); // 재료 → 원래 색
+    m.traverse((o) => { if (o.isMesh && !mats.has(o.material)) { o.material.userData.color0 ||= o.material.color.clone(); mats.set(o.material, o.material.userData.color0); } });
+    walking[id] = { obj, J, phase: 0, mats, nightGain: WALKERS[id].nightGain || 0, entry: addWalker(obj, { initial }) };
   }
-  const leavingDeer = []; // 끈 뒤 화면 밖으로 걸어 나가는 중인 루돌프 (빠질 때까지 계속 걷게)
-  function deerOff() {
-    if (!deer) return;
-    removeWalker(deer.entry); // 화면 밖으로 걸어 나가면 빠짐
-    leavingDeer.push(deer);
-    deer = null;
+  const leaving = []; // 끈 뒤 화면 밖으로 걸어 나가는 중인 동물 (빠질 때까지 계속 걷게)
+  function walkerOff(id) {
+    if (!walking[id]) return;
+    removeWalker(walking[id].entry); // 화면 밖으로 걸어 나가면 빠짐
+    leaving.push(walking[id]);
+    delete walking[id];
   }
-  function animateDeer(dt, t) {
-    for (let i = leavingDeer.length - 1; i >= 0; i--) {
-      if (!leavingDeer[i].obj.parent) leavingDeer.splice(i, 1); // 장면에서 빠졌으면 끝
-      else animateOne(leavingDeer[i], dt, t);
+  function syncWalkers(initial) {
+    for (const id of Object.keys(WALKERS)) if (on.has(id)) walkerOn(id, initial); else walkerOff(id);
+  }
+  function animateWalkers(dt, t) {
+    for (let i = leaving.length - 1; i >= 0; i--) {
+      if (!leaving[i].obj.parent) leaving.splice(i, 1); // 장면에서 빠졌으면 끝
+      else animateOne(leaving[i], dt, t);
     }
-    if (deer) animateOne(deer, dt, t);
+    for (const w of Object.values(walking)) animateOne(w, dt, t);
   }
   function animateOne(deer, dt, t) {
+    if (deer.nightGain) for (const [mt, c0] of deer.mats) mt.color.copy(c0).multiplyScalar(1 + deer.nightGain * (skyW.night || 0));
     if (!deer.J.body) return;
     const v = deer.entry.v || 0; // 차 고리 위 속도 (단위/초)
     const walk = Math.min(1, v / 3);
@@ -224,21 +236,21 @@ export function makeDecor({ scene, backdrop, params, addWalker, removeWalker }) 
     bulbMat.uniforms.px.value = Math.min(1.5, window.devicePixelRatio || 1) * window.innerHeight / 900;
     if (bulbs) bulbs.visible = level.xmas > 0.01;
     drawWeather(dt, t);
-    animateDeer(dt, t);
+    animateWalkers(dt, t);
     mood();
   }
 
   function set(id, value) {
-    if (value) { on.add(id); if (id === 'snow') on.delete('rain'); if (id === 'rain') on.delete('snow'); } else on.delete(id);
+    if (value) { on.add(id); for (const pair of EXCLUSIVE) if (pair.includes(id)) for (const o of pair) if (o !== id) on.delete(o); } else on.delete(id);
     try { localStorage.setItem(KEY, JSON.stringify([...on])); } catch (e) { /* 저장 못 해도 지금 화면엔 적용 */ }
-    if (on.has('xmas')) deerOn(false); else deerOff();
+    syncWalkers(false);
     for (const fn of listeners) fn();
   }
 
   window.addEventListener('resize', resize);
   resize();
-  if (on.has('xmas')) deerOn(true);
+  syncWalkers(true);
   // 흐리면 햇빛(그림자)이 옅게: show.js가 backdrop.apply 바로 뒤에 곱함
   const sunFactor = () => 1 - 0.7 * level.rain - 0.3 * level.snow;
-  return { update, set, sunFactor, isOn: (id) => on.has(id), onChange: (fn) => listeners.push(fn), state: () => ({ on: [...on], level: { ...level }, deer: !!deer }) };
+  return { update, set, sunFactor, isOn: (id) => on.has(id), onChange: (fn) => listeners.push(fn), state: () => ({ on: [...on], level: { ...level }, deer: !!walking.xmas, sheep: !!walking.newyear }) };
 }

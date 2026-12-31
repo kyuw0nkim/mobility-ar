@@ -1,12 +1,13 @@
 # 퍼레이드 날씨·장식 겹 (관리자에서 켜고 끄는 눈·비·크리스마스): 배경 장면(parade_bg.py) 위에 장식만 얹어 렌더
-#   python3 tools/blender/decor_bg.py <출력 폴더> [--time=morning|day|sunset|night] [--scale=배율] [--only=snow,rain,xmas]
+#   python3 tools/blender/decor_bg.py <출력 폴더> [--time=morning|day|sunset|night] [--scale=배율] [--only=snow,rain,xmas,newyear]
 #   → decor-<장식>-bg-<때>.webp (배경 그림 위·차 아래), decor-snow-fg-<때>.webp (앞 나무·덤불 위의 눈) + decor.json (반짝이 전구 자리)
 # 원래 장면은 모두 '구멍(holdout)'으로 두고 장식만 보이게 렌더 → 투명 PNG. 원래 물체는 빛·그림자·가림에는 그대로 쓰여서
 # 장식이 배경 그림과 같은 빛을 받고, 앞에 있는 가로등·나무 뒤로 알맞게 숨는다.
 #   눈: 위를 향한 면(땅·인도·나무·지붕·산·과학관 공)에 소복한 눈 + 연석 옆 눈 더미 (차도 가운데는 비움)
 #   비: 젖은 차도·인도(반쯤 비치는 어두운 물기, 차선은 그대로 보임) + 물웅덩이(하늘이 비침)
 #   크리스마스: 과학관 앞 큰 트리 둘(장식 공·전구·별·선물 상자) + 가로등 화환 + 가로등 사이 전구 줄
-# 날리는 눈·빗줄기·걷는 루돌프·사진 느낌은 페이지(show-decor.js)가 그린다
+#   새해: 과학관 오른쪽 옆 큰 복주머니(福·매듭끈·색동) + 금화 더미
+# 날리는 눈·빗줄기·걷는 루돌프와 양은 페이지(show-decor.js)가 그린다
 import bpy, bmesh, math, random, sys, os, json
 from mathutils import Vector, noise
 
@@ -16,8 +17,8 @@ OUT = os.path.abspath(args[0] if args else 'out')
 TIME_ARG = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--time=')), 'day')
 SCALE_ARG = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--scale=')), None)
 # 배경 그림(2880×1200) 대비 크기. 눈·비는 윤곽이 부드러워 절반이면 되고, 트리는 장식이 작아 배경과 같은 크기라야 흐리지 않음
-SCALES = {'snow': 0.5, 'rain': 0.5, 'xmas': 1.0}
-ONLY = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--only=')), 'snow,rain,xmas').split(',')
+SCALES = {'snow': 0.5, 'rain': 0.5, 'xmas': 1.0, 'newyear': 1.0}
+ONLY = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--only=')), 'snow,rain,xmas,newyear').split(',')
 SAMPLES = int(next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--samples=')), '40'))
 
 # 배경 장면을 그대로 만든다 (같은 난수 → 같은 나무·덤불 자리). 먼 안개는 장식 재료까지 만든 뒤 한 번에
@@ -267,8 +268,147 @@ def build_xmas():
     made['bg'].append(new_obj('xmas', bm, mats))
     return made
 
+# ======================= 새해 (2027 정미년) =======================
+# 과학관 오른쪽 옆(광장)에 큰 복주머니(위는 빨강·福 글씨·금색 매듭끈, 아래는 색동 줄) + 둘레에 금화 더미.
+# 걷는 양은 페이지가 그린다 (sheep.py → sheep.glb)
+def cjk_font():
+    """福 글씨용 한자 글꼴: CJK_FONT 환경 변수 → 흔한 자리 → fc-match. 없으면 None (그때는 한글 '복'을 Pretendard로)"""
+    cands = [os.environ.get('CJK_FONT', ''), '/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc',
+             '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc', '/System/Library/Fonts/PingFang.ttc', 'C:/Windows/Fonts/malgunbd.ttf']
+    try:
+        import subprocess
+        cands.append(subprocess.run(['fc-match', '-f', '%{file}', ':lang=zh:weight=bold'], capture_output=True, text=True).stdout.strip())
+    except Exception: pass
+    return next((c for c in cands if c and os.path.exists(c)), None)
+
+def build_newyear():
+    made = {'bg': [], 'fg': []}
+    rnd.seed(27)
+    RED, RED2 = mat('n_red', '#e3262f', 0.42), mat('n_red2', '#c81e28', 0.42)
+    GOLD = mat('n_gold', '#f4c23c', 0.3)
+    WHITE = mat('n_white', '#f4f1ea', 0.5)
+    SAEK = [mat(f'n_saek{i}', c, 0.5) for i, c in enumerate(['#8e5bb5', '#e65a3c', '#f2cf3a', '#6cbf4f', '#2f9fc0', '#ef7fb0'])]
+    PINK, PEARL = mat('n_pink', '#f4b3c2', 0.4), mat('n_pearl', '#eef3f6', 0.3)
+    COIN, COIN2 = mat('n_coin', '#f0b53a', 0.28), mat('n_coin2', '#e09f2a', 0.32)
+    for m in (GOLD, COIN, COIN2):
+        try: m.node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value = 0.35
+        except Exception: pass
+    mats = [RED, RED2, GOLD, WHITE, PINK, PEARL, COIN, COIN2] + SAEK
+    MI = {m.name: i for i, m in enumerate(mats)}
+    bm = bmesh.new()
+    CX, CY, Z0, S = 19.0, 19.5, 0.18, 1.4      # 자리(과학관 오른쪽 앞 광장, 가로등 x=0·28 사이)·크기
+    # 옆모습 (높이, 반지름): 둥근 아래 → 잘록한 목 → 꽃잎처럼 벌어진 주둥이
+    PROF = [(0.0, 2.3), (0.08, 2.6), (0.35, 3.55), (0.95, 4.25), (1.8, 4.55), (2.7, 4.45), (3.6, 4.0), (4.4, 3.2),
+            (5.0, 2.25), (5.45, 1.45), (5.7, 1.15), (5.95, 1.2), (6.3, 1.65), (6.7, 2.25), (6.95, 2.5)]
+    BAND = (2.55, 2.85)       # 흰 띠 (이보다 아래는 색동, 위는 빨강)
+    NSEG = 60
+    def r_at(z):
+        for (z0, r0), (z1, r1) in zip(PROF, PROF[1:]):
+            if z0 <= z <= z1: return r0 + (r1 - r0) * (z - z0) / max(1e-6, z1 - z0)
+        return 0.0
+    rings = []
+    for j, (z, r) in enumerate(PROF):
+        ring = []
+        for k in range(NSEG):
+            a = 2 * math.pi * k / NSEG
+            rr, zz = r, z
+            if j >= len(PROF) - 2:                            # 주둥이 끝: 물결 모양으로 위아래 출렁
+                w = math.cos(a * 6); zz += 0.32 * w * (1 if j == len(PROF) - 1 else 0.5); rr *= 1 + 0.06 * w
+            ring.append(bm.verts.new((CX + math.cos(a) * rr * S, CY + math.sin(a) * rr * S, Z0 + zz * S)))
+        rings.append(ring)
+    for j in range(len(rings) - 1):
+        for k in range(NSEG):
+            k2 = (k + 1) % NSEG
+            vs = [rings[j][k], rings[j][k2], rings[j + 1][k2], rings[j + 1][k]]
+            if len(set(vs)) < 4: continue
+            f = bm.faces.new(vs); f.smooth = True
+            zc = (PROF[j][0] + PROF[j + 1][0]) / 2
+            a = 2 * math.pi * (k + 0.5) / NSEG
+            if zc < BAND[0]: f.material_index = MI[f'n_saek{int(((a + 0.35) % (2 * math.pi)) / (2 * math.pi) * 9) % len(SAEK)}']
+            elif zc < BAND[1]: f.material_index = MI['n_white']
+            elif j >= len(PROF) - 2: f.material_index = MI['n_gold']   # 주둥이 테두리 금색
+            else: f.material_index = MI['n_red']
+    bm.faces.new(rings[0][::-1]).material_index = MI['n_saek0']  # 바닥
+    # 주둥이 안쪽 (어두운 빨강 뚜껑)
+    inner = [bm.verts.new((CX + math.cos(2 * math.pi * k / NSEG) * 2.0 * S, CY + math.sin(2 * math.pi * k / NSEG) * 2.0 * S, Z0 + 6.75 * S)) for k in range(NSEG)]
+    bm.faces.new(inner).material_index = MI['n_red2']
+    # 흰 띠는 살짝 도톰하게
+    res = bmesh.ops.create_cone(bm, cap_ends=False, segments=NSEG, radius1=r_at(BAND[0]) * S * 1.012, radius2=r_at(BAND[1]) * S * 1.012, depth=(BAND[1] - BAND[0]) * S)
+    for v in res['verts']: v.co = Vector((CX + v.co.x, CY + v.co.y, Z0 + (BAND[0] + BAND[1]) / 2 * S + v.co.z))
+    for f in {f for v in res['verts'] for f in v.link_faces}: f.material_index = MI['n_white']; f.smooth = True
+
+    def tube(pts, r, mi, seg=8):
+        for a, b in zip(pts, pts[1:]):
+            a, b = Vector(a), Vector(b); d = b - a
+            c = bmesh.ops.create_cone(bm, cap_ends=True, segments=seg, radius1=r, radius2=r, depth=d.length)
+            q = d.to_track_quat('Z', 'Y')
+            for v in c['verts']: v.co = a + q @ (v.co + Vector((0, 0, d.length / 2)))
+            for f in {f for v in c['verts'] for f in v.link_faces}: f.material_index = mi; f.smooth = True
+            ico(bm, tuple(b), r * 1.0, mi, 1)
+    # 금색 매듭끈: 목을 두 번 감고, 앞에 나비매듭 + 늘어진 끈 끝에 분홍·흰 구슬
+    zn = Z0 + 5.72 * S
+    for dz in (-0.12, 0.14):
+        rr = 1.2 * S + 0.12
+        tube([(CX + math.cos(a) * rr, CY + math.sin(a) * rr, zn + dz * S) for a in (2 * math.pi * i / 24 for i in range(25))], 0.13, MI['n_gold'])
+    fx, fy, fz = CX, CY - 1.22 * S - 0.2, zn
+    ico(bm, (fx, fy, fz), 0.32, MI['n_gold'], 2, sq=(1.1, 0.8, 1.0))
+    for sd in (-1, 1):
+        loop = [(fx + sd * (0.2 + 1.2 * math.sin(t * math.pi) ** 0.8 * (1 - 0.15 * t)) * S * 0.95, fy - 0.1, fz + 0.75 * S * math.sin(t * 2 * math.pi) * 0.75 + 0.05) for t in (i / 14 for i in range(15))]
+        tube(loop, 0.11, MI['n_gold'])
+        hang = [(fx, fy, fz)]
+        for i in range(1, 9):
+            t = i / 8
+            z = fz - 1.05 * S * t
+            rr = r_at((z - Z0) / S) * S
+            x = fx + sd * 1.75 * S * t
+            y = CY - math.sqrt(max(0.05, rr * rr - (x - CX) ** 2)) - 0.22
+            hang.append((x, y, z))
+        tube(hang, 0.1, MI['n_gold'])
+        ex, ey, ez = hang[-1]
+        ico(bm, (ex, ey - 0.1, ez - 0.05), 0.3, MI['n_pink'], 2)
+        ico(bm, (ex, ey - 0.12, ez - 0.55), 0.24, MI['n_pearl'], 2)
+    made['bg'].append(new_obj('newyear_bag', bm, mats))
+
+    # 福 글씨: 글자 면을 주머니 겉면에 붙임 (앞쪽으로 꼭짓점을 겉면까지 밀어서 휘게)
+    font = cjk_font()
+    td = bpy.data.curves.new('n_fuk', 'FONT')
+    try: td.font = bpy.data.fonts.load(font or G['FONT_BOLD'])
+    except Exception: pass
+    td.body = '福' if font else '복'; td.size = 2.3 * S; td.extrude = 0.08; td.align_x = 'CENTER'; td.align_y = 'CENTER'
+    to = bpy.data.objects.new('n_fuk', td); coll.objects.link(to)
+    to.rotation_euler = (math.radians(90), 0, 0); to.location = (CX, CY - 5, Z0 + 3.75 * S)
+    deps = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(to.evaluated_get(deps))
+    me.transform(to.matrix_world); bpy.data.objects.remove(to)
+    bmt = bmesh.new(); bmt.from_mesh(me)
+    for v in bmt.verts:
+        z = v.co.z; rr = r_at((z - Z0) / S) * S
+        front = v.co.y < CY - 5 - 0.01  # 앞면(카메라 쪽) 꼭짓점
+        v.co.y = CY - math.sqrt(max(0.05, rr * rr - (v.co.x - CX) ** 2)) - (0.12 if front else 0.0)
+    for f in bmt.faces: f.material_index = 0
+    made['bg'].append(new_obj('newyear_fuk', bmt, [GOLD]))
+
+    # 금화: 쌓인 더미 둘 + 흩어진 것 (앞쪽에 몰아서 보이게)
+    bm = bmesh.new()
+    def coin(x, y, z, tilt=0.0, rot=0.0, r=0.85):
+        c = bmesh.ops.create_cone(bm, cap_ends=True, segments=20, radius1=r, radius2=r, depth=0.22)
+        for v in c['verts']:
+            p = Vector((v.co.x, v.co.y, v.co.z))
+            p.rotate(Euler((tilt, 0, rot)))
+            v.co = Vector((x, y, z + 0.11)) + p
+        fs = {f for v in c['verts'] for f in v.link_faces}
+        for f in fs: f.material_index = 0 if abs(f.normal.z) > 0.5 else 1; f.smooth = abs(f.normal.z) < 0.5
+    from mathutils import Euler
+    for (sx, sy, n) in ((CX + 6.6, CY - 3.2, 9), (CX - 6.4, CY - 3.6, 5), (CX + 7.4, CY - 0.6, 4)):
+        for i in range(n): coin(sx + rnd.uniform(-0.1, 0.1), sy + rnd.uniform(-0.1, 0.1), Z0 + i * 0.23, 0, rnd.uniform(0, 3))
+    for i in range(14):
+        a = rnd.uniform(-2.9, -0.25); rr = rnd.uniform(5.8, 8.2)
+        coin(CX + math.cos(a) * rr, CY + math.sin(a) * rr * 0.75, Z0, rnd.uniform(0, 0.12), rnd.uniform(0, 3))
+    made['bg'].append(new_obj('newyear_coins', bm, [COIN, COIN2]))
+    return made
+
 # ======================= 렌더 =======================
-builders = {'snow': build_snow, 'rain': build_rain, 'xmas': build_xmas}
+builders = {'snow': build_snow, 'rain': build_rain, 'xmas': build_xmas, 'newyear': build_newyear}
 DECOR = {k: builders[k]() for k in ONLY}
 if not os.environ.get('NOHAZE_DECOR'): G['add_haze']()
 DEC_OBJS = [o for d in DECOR.values() for l in d.values() for o in l]
