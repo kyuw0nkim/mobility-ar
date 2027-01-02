@@ -18,7 +18,8 @@ WebXR·ARCore 없이 일반 카메라(getUserMedia)로 동작하므로 갤럭시
 | `RAIM-AR-차도안.pdf` | **나만의 차 도안** (A4 세로 6쪽): PBV·택시·트럭 × ①겉모습·②뒷모습과 실내. 아래 '나만의 차' 참고 |
 | `RAIM-AR-차도안-유아용.pdf` | **유아용 한 장 도안** (A4 세로 3쪽, 차마다 한 장): 이름 칸 + 옆모습 하나 + 실내. 아래 '유아용 한 장 도안' 참고 |
 | `xr-check.html` | ARCore(WebXR) 버전에 필요한 기능을 기기가 지원하는지 확인 + **부하 시험**(앱이 하는 일을 8초마다 하나씩 더해 어느 단계에서 멈추는지 기록) |
-| `RAIM-AR-마커-8cm.pdf` | 디오라마용 도로 마커 18개: 0~9, 12~19번(검은 사각형 8cm, 흰 테두리 포함 10cm, 한 장에 1개) + 바리케이드 마커 10·11(3cm), 19쪽 |
+| `RAIM-AR-마커-8cm.pdf` | 디오라마용 도로 마커 18개: 0~9, 12~19번(검은 사각형 8cm, 흰 테두리 포함 10cm, 한 장에 1개) + 바리케이드 마커 10·11(5cm), 19쪽 |
+| `RAIM-AR-바리케이드마커-5cm.pdf` | 바리케이드 마커 10·11만 1쪽 (검은 사각형 5cm, 흰 테두리 포함 6.25cm) |
 | `RAIM-AR-마커-8cm-추가.pdf` | **추가 마커 13개(14~26번)**: 1쪽 = 붙일 자리 안내(지금 전시 지도 기준, 이웃 마커 사이가 75cm보다 먼 곳마다 가운데), 2~14쪽 = 마커. 아래 '추가 마커' 참고 |
 | `diorama.json` | (올리면 생김) 전시 설정: 모든 기기가 함께 쓰는 마커 지도·경로·차 설정. 아래 '여러 태블릿이 같은 경로 쓰기' 참고 |
 | `RAIM-AR-테스트시트.pdf` | 1쪽: A4 도로 시트(도로 마커 0~5), 2쪽: 미니 바리케이드 접이식 도안(마커 10·11) |
@@ -430,7 +431,7 @@ node tools/make-extra-markers.mjs out [간격 기준 cm] && node tools/svg-to-pd
 6. **바리케이드(2단계):** 마커 10·11을 붙인 바리케이드를 도로에 세우고 비추면 인식 카드에 "바리케이드 보임",
    경로를 막으면 판단 카드에 "경로 위 · 앞 n cm", 제어 카드가 감속 → 정지로 바뀌어요. 화면에는 바리케이드 자리에 상자가 보여요(노랑: 경로 밖, 빨강: 경로를 막음).
    - 치우면, 그 자리가 화면에 보이는 상태로 2초가 지나면 해제되고 다시 출발해요. 화면 밖에 있으면 "기억 중"으로 유지해요. 바로 해제하려면 **바리케이드 해제**.
-   - 바리케이드 마커는 3cm라 대략 **60~80cm 안**에서 인식돼요. 더 멀리서 보려면 마커를 크게 인쇄하고 설정의 `barricade.markerSize`를 그 크기(cm)로 바꿔요.
+   - 전시용 바리케이드 마커는 5cm(`diorama.json`의 `barricade.markerSize`)예요. 가상 영상 시험에서 대략 **1m 안**에서 인식돼요(3cm는 60~80cm). 인쇄한 크기와 이 값이 다르면 위치가 크게 틀어져요. A4 시트의 종이 바리케이드(3cm)로 시험할 때는 3으로 바꿔요.
    - 바리케이드는 **마커(10·11)로만** 알아봐요. (예전의 노랑·검정 줄무늬 색 인식은 뺐어요: 주변 노란 물건과 헷갈릴 수 있어서)
    - 바리케이드 크기는 설정의 `barricade.width`(도로를 막는 폭)·`height`(cm). 전시용 레고 바리케이드 기본값 17 × 11.
 
@@ -534,7 +535,8 @@ npm run publish-site           # = node build.mjs --publish → 위 결과를 �
 node tools/edit-car-sheet.mjs && node tools/extract-car-templates.mjs   # 차 도안: 원본 → 인쇄용 PDF(제목·이름 칸) → 치수(src/car-templates.js)·빈 도안 그림(assets/car-*.png)
 npm test                       # 단위·시뮬레이션 시험 묶음 (테스트 시트 SVG를 먼저 만들고 차례로 실행)
 node tools/make-sheet.mjs      # 테스트 시트 SVG 생성 (rsvg-convert로 PDF 변환)
-node tools/make-markers.mjs out && node tools/svg-to-pdf.cjs out 마커.pdf          # 도로 마커 18개(8cm, ROAD_MM로 변경) + 바리케이드 마커 PDF
+node tools/make-markers.mjs out && node tools/svg-to-pdf.cjs out 마커.pdf          # 도로 마커 18개(8cm, ROAD_MM로 변경) + 바리케이드 마커(5cm, BAR_MM로 변경) PDF
+node tools/make-markers.mjs out4 none && node tools/svg-to-pdf.cjs out4 바리케이드.pdf   # 바리케이드 마커만
 node tools/make-markers.mjs out2 16,17,18,19 bar=0 && node tools/svg-to-pdf.cjs out2 추가.pdf   # 일부 번호만
 node tools/make-extra-markers.mjs out3 && node tools/svg-to-pdf.cjs out3 추가.pdf   # 지금 diorama.json에서 이웃 사이가 75cm 넘는 곳마다 추가 마커 + 붙일 자리 안내
 node test/pipeline.mjs         # 합성 영상으로 자세·바리케이드 정확도 시험
