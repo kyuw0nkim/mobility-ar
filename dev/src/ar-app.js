@@ -1097,7 +1097,13 @@ function updateHud(t) {
 
 // ---------- 버튼 ----------
 // 관람객: [시작하기] → 도안 스캔 → 미리보기 → [이 차로 달리기]. (시험은 window.__raimSkipScan이면 바로 AR)
-carFlow = createCarFlow({ getAR: () => AR, onRun: () => runFromPreview(), onBack: (why) => visit.end(why || 'back') });
+carFlow = createCarFlow({
+  getAR: () => AR, onRun: () => runFromPreview(),
+  onBack: (why) => {
+    visit.end(why || 'back');
+    if (/Timeout$/.test(why || '')) { if (!$('rotate').hidden) closeRotate(); setLang('ko'); } // 방치돼 돌아왔으면 다음 관람객은 한국어로 ([처음 화면]은 같은 관람객이라 그대로)
+  },
+});
 
 // AR 처음 안내 (관람객만): 화면 아래 작은 안내 문구는 잘 안 읽혀서, 팝업으로 크게 하나씩 차례로 보여 줌
 //  1 markers: 표식 2개를 비춰 주세요 (AR에 들어오자마자. [알겠어요]를 누르거나 위치가 맞으면 닫힘)
