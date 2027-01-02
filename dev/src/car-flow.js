@@ -19,6 +19,9 @@ import { t, tx, bind, josa, vehicleName } from './i18n.js';
 const $ = (id) => document.getElementById(id);
 const DET_W = 960; // 찾기용 축소 영상 폭
 const AUTO_FRAMES = 4; // 표식이 4개 이만큼 이어서 보이고 흔들림이 작으면 저절로 찍음
+// 스캔·미리보기 화면에서 이만큼 아무도 누르지 않으면(스캔 중에는 도안 무늬도 안 보이면) 처음 화면으로.
+// 관람객이 그냥 가 버리면 관람이 며칠씩 열려 있었음(2026-12-31). 도안을 찾아 색칠하러 갈 시간은 넉넉히
+const IDLE_MS = window.__raimScanIdleMs || 3 * 60000;
 const PAGE_NAME = { ext: '① 겉모습', int: '② 뒷모습과 실내', kid: '유아용 도안' }; // 한국어 (화면에는 t()로)
 export const DEFAULT_VEHICLE = 'taxi';
 const STEPS = ['겉모습', '뒷모습과 실내', '나만의 차 확인'];
@@ -47,6 +50,23 @@ export function createCarFlow({ getAR, onRun, onBack }) {
   const small = document.createElement('canvas');
   const sctx = small.getContext('2d', { willReadFrequently: true });
   const video = $('scanVideo'), overlay = $('scanOverlay');
+  // 방치 시간: 누르거나(스캔·미리보기 화면, 미리보기 위 '가로로 돌려 주세요' 안내) 도안 무늬가 보이면 다시 셈
+  let idleTimer = 0;
+  const onScreen = () => !$('scan').hidden || !$('preview').hidden;
+  function idleReset() {
+    clearTimeout(idleTimer);
+    idleTimer = onScreen() ? setTimeout(idleOut, IDLE_MS) : 0;
+  }
+  function idleOut() {
+    idleTimer = 0;
+    if (!onScreen()) return;
+    const where = $('scan').hidden ? 'preview' : 'scan';
+    if (where === 'scan' && busy) { idleReset(); return; } // 찍는 중·차 만드는 중이면 조금 더
+    closePreview(); close();
+    $('start').hidden = false;
+    onBack(where === 'scan' ? 'scanTimeout' : 'previewTimeout');
+  }
+  for (const id of ['scan', 'preview', 'rotate']) $(id).addEventListener('pointerdown', idleReset, true);
 
   // 안내 카드: title = 무엇을 할지(크게), sub = 어떻게(작게)
   // 한국어 문장 + vars를 넘기면 언어에 맞게 (언어를 바꾸면 떠 있는 안내도 바로 바뀜)
@@ -99,6 +119,7 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     shownCorners = null; showCorners([], false);
     showProgress(); clearOverlay();
     visit.ev('scanOpen');
+    idleReset();
     if (!ensureDetector()) { guide('표식을 알아보는 기능을 불러오지 못했어요', '[도안 없이 기본 차로]로 계속할 수 있어요'); return; }
     guide('카메라를 켜는 중이에요…', '잠깐만 기다려 주세요');
     try {
@@ -121,7 +142,7 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     stream = null;
     video.srcObject = null;
   }
-  function close() { stopCamera(); $('scan').hidden = true; }
+  function close() { stopCamera(); $('scan').hidden = true; if (!onScreen()) { clearTimeout(idleTimer); idleTimer = 0; } }
 
   function loop() {
     timer = setTimeout(loop, 120);
@@ -141,6 +162,7 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     $('scanShot').disabled = !ready;
     if (ready) last = { found, sc };
     const n = found.markers.length;
+    if (n) idleReset(); // 도안을 비추고 있으면 방치가 아님
     showCorners(found.markers, n === 4 && ready);
     if (!n) { steady = 0; idleGuide(); return; }
     const already = scan[found.page] && scan.vehicle === found.vehicle;
@@ -260,6 +282,7 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     }
     $('previewFlatWrap').hidden = !scanned;
     startPreview3D();
+    idleReset();
   }
   function startPreview3D() {
     stopPreview3D();
@@ -323,7 +346,7 @@ export function createCarFlow({ getAR, onRun, onBack }) {
     stopPreview3D();
   }
   function setInsideButton() { tx('btnInside', pv && pv.target > 0.5 ? '지붕 닫기' : '안쪽 보기'); }
-  function closePreview() { stopPreview3D(); $('previewCanvas').parentElement.style.background = ''; $('preview').hidden = true; }
+  function closePreview() { stopPreview3D(); $('previewCanvas').parentElement.style.background = ''; $('preview').hidden = true; if (!onScreen()) { clearTimeout(idleTimer); idleTimer = 0; } }
 
   // ── 버튼 ──
   $('scanShot').onclick = () => { visit.count('shotBtn'); capture(); };
