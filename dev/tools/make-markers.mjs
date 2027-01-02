@@ -8,14 +8,15 @@ const dict = new AR.Dictionary('ARUCO_MIP_36h12');
 const FONT = 'Noto Sans CJK KR, sans-serif';
 const PW = 210, PH = 297; // A4 세로 (mm)
 // 사용: node tools/make-markers.mjs [출력 폴더] [도로 마커 id 목록(쉼표)] [bar=0이면 바리케이드 쪽 빼기]
-// 도로 마커 크기는 환경변수 ROAD_MM(기본 80mm)
+//   도로 마커 id 목록 자리에 none을 쓰면 바리케이드 쪽만
+// 도로 마커 크기는 환경변수 ROAD_MM(기본 80mm), 바리케이드 마커 크기는 BAR_MM(기본 50mm — diorama.json의 barricade.markerSize와 같아야 함)
 // 도로 마커 18개: 가로 변 4개씩 + 세로 변 5개씩. 10·11은 바리케이드 전용이라 건너뜀
 const OUT = process.argv[2] || 'dist/markers';
-const ROAD_IDS = process.argv[3] ? process.argv[3].split(',').map(Number) : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19];
+const ROAD_IDS = process.argv[3] === 'none' ? [] : process.argv[3] ? process.argv[3].split(',').map(Number) : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19];
 const WITH_BAR = process.argv[4] !== 'bar=0';
 const ROAD_SIZE = +(process.env.ROAD_MM || 80); // 검은 사각형 한 변 (mm)
 const BAR_IDS = [10, 11];
-const BAR_SIZE = 30;
+const BAR_SIZE = +(process.env.BAR_MM || 50);
 
 // 마커 전체(흰 여백 포함 10단위) 배치. size = 검은 사각형 한 변(mm)
 function marker(id, cx, cy, size) {
@@ -77,14 +78,14 @@ if (WITH_BAR) {
   s += text(PW / 2, 33, `검은 사각형 한 변 ${BAR_SIZE / 10}cm · 실제 크기(100%)로 인쇄`, 4);
   const xs = [60, 150];
   BAR_IDS.forEach((id, i) => {
-    const cy = 80;
+    const cy = 100;
     s += marker(id, xs[i], cy, BAR_SIZE);
     s += guides(xs[i], cy, BAR_SIZE);
-    s += text(xs[i], cy + 34, i === 0 ? `마커 ${id} · 패널 앞면 가운데` : `마커 ${id} · 패널 뒷면 가운데`, 3.8);
+    s += text(xs[i], cy + BAR_SIZE * 0.625 + 13, i === 0 ? `마커 ${id} · 패널 앞면 가운데` : `마커 ${id} · 패널 뒷면 가운데`, 3.8);
   });
-  s += text(PW / 2, 140, '레고 바리케이드 노랑·검정 패널의 앞뒤 가운데에, 화살표(위쪽)가 하늘을 향하게 붙이세요.', 3.6);
-  s += text(PW / 2, 147, '설정의 barricade.width는 바리케이드가 바닥에서 도로를 막는 실제 폭(cm)으로 바꾸세요.', 3.6);
-  s += ruler(PW / 2, 175);
+  s += text(PW / 2, 165, '점선을 따라 자르고 흰 테두리는 남겨 두세요. 바리케이드 앞뒤 가운데에, 화살표(위쪽)가 하늘을 향하게 붙이세요.', 3.6);
+  s += text(PW / 2, 172, '설정의 barricade.width는 바리케이드가 바닥에서 도로를 막는 실제 폭(cm)으로 바꾸세요.', 3.6);
+  s += ruler(PW / 2, 195);
   s += `</svg>`;
   pages.push(s);
 }

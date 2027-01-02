@@ -143,8 +143,8 @@ let showBuildings = false;
 let barTracker = null;
 let barricade = null; // 추적 중인 바리케이드 {x, y, dx, dy, width} (도로 좌표)
 let barricadeSeenNow = false;
-// 바리케이드: 인식·정지 계산은 그대로 두고 화면(상자, 안내 문구, 해제 버튼, 인식·판단 카드)에는 안 보임. 다시 보이려면 true
-const SHOW_BARRICADE = false;
+// 바리케이드를 화면(상자, 안내 문구, 해제 버튼, 인식·판단 카드)에 보일지. false여도 인식·정지 계산은 그대로 함
+const SHOW_BARRICADE = true;
 for (const id of ['cardSense', 'cardJudge', 'btnClear']) $(id).hidden = !SHOW_BARRICADE;
 if (!SHOW_BARRICADE) { $('hud').style.gridTemplateColumns = '1fr'; $('hud').style.maxWidth = '360px'; } // 제어 카드만
 const clearance = () => clearanceOf(cfg);
